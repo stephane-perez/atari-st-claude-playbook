@@ -68,6 +68,7 @@ sh scripts/smoke-test.sh                # proves the chain: vasm -> Hatari -> TO
 | Recursive disassembly | `tools/m68k_recdis.py` | flow-following study listing, labels file, `--pointer-scan` (docs/03) |
 | Identical source | `tools/m68k_mksrc.py` | raw image -> vasm source, checked byte for byte with `--check` (docs/03) |
 | Test without a screen | `tools/hatari_run.py` | Xvfb + xdotool, screenshots, keys, `--shortcut warmreset@SEC` (docs/04) |
+| Long or repeated runs | fifo `--cmd-fifo`: `hatari-option --fast-forward yes`; saved state `hatari-path memsave F` + `hatari-shortcut savemem`, restore with `--memstate F` | emulated time is unchanged, so measurements stay valid (docs/04) |
 | Simulate joysticks | `tools/hatari-joysticks.cfg` | all 6 joysticks on the keyboard, `--down`/`--up` (docs/04) |
 | Floppy image | `tools/mkst.py` | dependency-free FAT12 720/820 KB, reproducible |
 | GEMDOS calls, memory | `--extra "--trace gemdos"` | `Pexec`/`Mshrink`/`Malloc` in `<out>/hatari.log` (docs/04, docs/05) |
@@ -85,6 +86,10 @@ sh scripts/smoke-test.sh                # proves the chain: vasm -> Hatari -> TO
 
 ## Typical workflows
 
+- **Any run longer than ~20 s, or repeated** (init that takes a long time, WAV recording, bug hunt): do not wait in
+  real time. Use fast forward (`--fast-forward yes`, AltGr + X) and a **saved state** taken once
+  at the interesting moment, then start every trial from it (docs/04 "Saved machine state").
+  `hatari-debug <cmd>` through the fifo prints registers / memory while running (PC, `r`, `m`).
 - **Write a program**: `.s` source → vasm → Hatari (STF 512 KB first, the most constraining) →
   STE/Mega STE/Falcon → real machine (docs/04, docs/05).
 - **Understand a binary**: `prg_info` → unpacking → recursive disassembly → identical
