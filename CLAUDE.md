@@ -138,3 +138,4 @@ Full catalogue: `docs/06-pitfalls.md`.
 | `docs/13-mpp-multipalette.md` | MPP multi-palette / overscan pictures (zerkman/mpp): modes, limits per machine, format — not in the repo |
 | `docs/14-stsys-demosystem.md` | ST Synclock Demosystem 1.0 (Evil / DHS): parts, sequencer, music players, fullscreen/syncscroll templates — not in the repo, no licence |
 | `docs/15-disk-structures.md` | Atari disk structures: AHDI root sector, GEM/BGM/XGM/ICD, boot sector, FAT, directory entries; MBR/GPT, VFAT long names, FAT32/XHDI ids; testing disk tools in Hatari; Lattice→GCC pitfalls |
+| `docs/16-blitter.md` | BLiTTER: machines, registers, HOP/OP, cycle costs, SKEW/NFSR/FXSR/ENDMASKs, sprites and masks, HOG vs shared mode, smudge/c2p/code-generation tricks; full 2012 FAQ in `third_party/blitter-faq/` |
