@@ -486,6 +486,36 @@ side; to test (nothing measured here).
 | `DNT_RAM.DOC` | compressed/binary file, unreadable here | skip |
 | `PROTOCOL.GEM`, `ACCENT.3/302`, `FALC_SCR.20`, `FS.22`, `MONPATCH.3_6`, `DIVERS.DSP` | GEM protocol docs (French), accents accessory, Falcon screen switcher, Monst patch, DSP instruction / XBIOS (`DSPXBIOS.TXT`, `DSP_INST.TXT`) | references only |
 
-Falcon soundtrack options for a future Demomaker player type: (1) Lance's PT 50 kHz does not work
+Falcon soundtrack options for a future Demomaker player type: (1) Lance's PT 50 kHz: unknown on a Falcon (hypothesis: not working as is, untested)
 on a Falcon as is (STE DMA-compatible mode only); (2) the DNT DSP player (licence to respect)
 or Griff's Falcon replay (source not seen) would be the natural choices.
+
+### Mcoder: line drawing, Mad Max replayers, packers (summary of the remaining folders)
+
+- `demos/LINE/DRAW*.S` (22 versions, 1990): successive "fast-draw" line routines. `DRAW9.S` =
+  "3rd attempt (SUPER)", works in every case, **limited to 42 points maximum** per line call;
+  clipping window by `OFFSET_GAUCHE`=64 / `LARGE`=192 pixels (12 words wide); constant registers:
+  `A1` = multiplication-by-160 table, `USP` = screen base, `A7` = return table (`RETOUR` macro is
+  `JMP (A6)`), `D3` = accumulator, `D4/D5` = DX/DY, `D7` = pattern, `D6`/`A2` free; improvements
+  listed by the author: replace SUB/ADD by DIV on long lines, add horizontal/vertical specials.
+  `DRAW14-16` = optional drawing into an in-memory bit plane. Compare with Demomaker's
+  SegmentedLine (`engine/segline/`) before using any of it; no need as it stands.
+- `unreleased/MADMAX/DISK/REPLAY/OPTR123-125.S`, `NEWMUS2/OPTR123.S`: **Mad Max digital replayers
+  for the plain ST** (digit through the YM): equates `SORTIE_SON` (0 normal YM digit, 1 STE,
+  2 = "register 15, MV16"), `TIMER` (0-3 = Timer A, B, C or D as the sample clock, `EVENT`
+  = the matching data register `$FFFA1F/…23`), `FADE` (0 = fade), `EQUALISEUR` (0 = equaliser on),
+  `TRK` (separate digit file `ALLDIG2.BIN`); registers left unused by the player (author's
+  list): **D4, A4, A5**; a to-do list of tunes to rip (Ninja Remix, International Karate +, Lap,
+  Ancool, Tangram). **Timer choice and "free registers" are exactly what Demomaker needs from an
+  STF player** (so that its own VBL/Timer B world keeps running); these routines drive a YM digit
+  from a timer interrupt, like the `PRO12.S` family, but with the Mad Max format.
+- `demos/MAGNUM/MUSIX22.S` (2646 l.): "self-modifying program (no more variables)" digit/music
+  player; `demos/CUBE/CUBE7.S` (5331 l.): rotating cube with overscan, digit sound, STE blitter and
+  a CPU meter (`CPU=1`, "0 = CPU time" — the earlier idea of the Alt meter).
+- `M_PACKER.1_9/` (Mcoder's packer 1.9: `PACK35.TOS`, `DEPACK.S`, `DEPACK2.S`, `HUF11.S` = Huffman
+  coder) and `demos/BIGSPR/PACK17.S`, `FULLSCR/PACK14.S`: 1990 packers with their depackers as
+  source — not needed (Pack-Ice and LZ4 cover Demomaker).
+- `TOKI/TOKI*.S` (TOKI, versions 46-76, the game demo whose scroller is described in
+  `ARTICLE3.TXT` as the fastest real-time shifted sprite routine) — a game engine, big; not read.
+- `3D/`, `demos/FINAL/{CALC,OBJETS,FIL29}.S`, `demos/MINI3D/3D6.S`: matrix-based 3D (projection
+  matrix constant `CALC.S`), objects with a `DRAW` macro; reference for 3D effects, not read in detail.
