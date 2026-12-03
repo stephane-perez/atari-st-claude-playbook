@@ -444,7 +444,7 @@ side; to test (nothing measured here).
 
 ### NoExtra-Team/Sources — other folders (`AL`, `BSW`, `ELITE`, `EMPIRE`, `EXTRA`)
 
-- `AL/AL_00 ... AL_22` (+ `BONUS`): the "Atari Legend" intro series (Zorro 2, Atomus), 1100-11100
+- `AL/AL_00 ... AL_22` (+ `BONUS`): an intro series "AL_xx" (Zorro 2, Atomus; the expansion of "AL" is not stated in the files), 1100-11100
   lines each, all on the CORE framework ("Asm Intro Code Atari ST v0.42/0.44"). `AL_05` = "the DCK
   style". `AL_16/POLYGONE.ASM` (1314 l.): **polygon routine by Dracula/Positivity (03-10-93)**,
   call `a0` = screen, `a1` = vertex coordinates (x,y words, 4 bytes per vertex), `d0.w` = vertex
@@ -455,7 +455,7 @@ side; to test (nothing measured here).
   CPU at 50 kHz, "four times faster than the first routine", licence "CardWare"). The copy used
   in the NoExtra tree differs from ours only by the TT `machine` flag and `HEAD=%011` (fast RAM for
   TT) — "fix by ray//.tSCc. 2k3" — see the diff in the Demomaker header.
-- `BSW/` (Bootsector Wars? 15 sources, Zorro 2/MjjProd, Atomus) incl. the big `BSW_145.S` (12600
+- `BSW/` (15 sources; the expansion of "BSW" is not stated, Zorro 2/MjjProd, Atomus) incl. the big `BSW_145.S` (12600
   l.); `BSW_*/_gfx/*.S` are NEOchrome V2.24 "cut buffer" exports (graphics as assembler source).
 - `ELITE/ELITE_00 ... 13` (13 intros, `LZ77_130.ASM` = LZ77 depacker 59 lines, `void d_lz77
   (a0 = packed, a1 = dest)`), `ELITE/_boot/BOOT00.S`, `PRGBOOT.S`: boot sector writer v1.0.
