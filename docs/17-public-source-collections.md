@@ -240,8 +240,9 @@ through the YM at the same time. What is reusable as a method (not copied):
 
 - **Line budget**: the beam needs 512 cycles per line; 313 lines per frame at 50 Hz. Overscan
   plan used: lines 1-199 `BORD1`, line 200 `BORD2`, lines 201-270 `BORD1`, 271-299 nothing,
-  line 300 `BORD2`, 301-313 `BORD1` (`BORD2` = the variant needed on the lines where the
-  video address crosses a 64-byte/256-line boundary effect; exact macros are in the file).
+  line 300 `BORD2`, 301-313 `BORD1` (`BORD1`/`BORD2` are line macros whose definitions are NOT in this file
+  (generated or included elsewhere); the source only says BORD2 is for lines 200 and 300 — the
+  reason is unknown here, to be found in another Mcoder file).
   Constant registers during the frame: `A0=$FF8260` (shifter res), `A1=$FF820A` (sync), `A7`=
   digit pointer, `D0=0`, `D1=2` (50 Hz/res values written by `MOVE.B D0/D1,(A0)/(A1)`).
 - **`WAIT n,Dreg` macro**: a cycle-exact delay of `n` cycles chosen among 3 loop shapes
