@@ -91,3 +91,66 @@ heuristic, not a verified reading; open the file before relying on one.
 3. Scrolltext: the pre-shifted font approach (Mcoder) trades memory for CPU; Demomaker's font scroller
    uses a roxl chain instead (heavy for large 4-plane fonts); a pre-shifted variant is the likely fix.
 4. Packers and the FDC routines are available for later (trackloader size and speed).
+
+## Technique notes extracted from the collections' text files
+
+### Generated-code sprites (Mcoder, `ggnkua/ASM/Mcoder/unreleased/sprites/ARTICLE3.TXT`)
+
+Article outline by Mcoder (French, 1990s) on "code généré": a program that writes a bigger
+68000 program (cloning, not precalculation). Kept points, usable for any sprite/bob engine:
+
+- Basic masked blit: `C = (C AND B) OR A` (A = shape, B = mask, C = screen). Special cases that
+  save instructions: `B=0` -> `C=A` (plain `MOVE.L`); `A=0` -> `AND` only; `B=$FFFFFFFF` -> `OR`
+  only; `A=NOT B` -> `OR` only; `A=0 and B=-1` -> nothing to draw (skip with `ADDQ`).
+- One display routine **per shift (16 routines per sprite)** beats one generic routine with a
+  shift in the loop (20-25 sprites 32x32 per frame vs 15-16). Using even X only halves the
+  memory (8 shifts). Drawback: memory, and no clipping at the sides.
+- Immediate operands in the generated code (`AND.L #x,(A0)` / `OR.L #x,(A0)+`) instead of
+  reading tables. Hybrid variant (one routine + 16 pre-shifted tables) credited to Nick (Carebears).
+- Register allocation: keep the most frequent values in D0-D7 (two passes: count frequencies,
+  then generate); better, a **dynamic** allocator that loads a register just before it is
+  reused and frees it afterwards.
+- Peephole list: `LEA d(An),An` -> `ADDQ`; offsets instead of `ADDQ/LEA` when fewer than 4
+  instructions in between; `.W`/`.B` ops when the value allows; `MOVE.L An,(A0)+` for repeated
+  values (An cannot be used with AND/OR); `MOVEM.L` for runs of `MOVE.L`; `ST`, `CLR`, `TAS`,
+  `BSET/BCLR` for single-bit/constant bytes; `MOVEP` to write 2-4 bytes; `ADDQ` instead of `OR`
+  when the bits were cleared before; do the ORs before the ANDs and merge the masks; `MOVEQ`
+  loads, derive one constant from another (`NOT`, `SWAP`, `EXT`, `NEG`, `ADDQ`).
+- Generator hints: count cycles inside the generator, support 1-4 planes, leave chosen registers
+  free (to embed in a fullscreen or keep registers for an interrupt), try every colour
+  permutation of a 3-colour sprite and keep the fastest, store the mask in the source sprite so
+  colour 0 can be used inside the sprite, uniform background -> skip the ANDs and generate
+  clear routines per shift (`MOVEM.L`), draw lines in a different order (first, last, second,
+  before-last...) when the sprite is vertically symmetric.
+- Measured claims (of the author, not verified here): TOKI shifted/clipped real-time routine =
+  8.75 sprites 32x32 per frame at 50 Hz without erasing; generated code = 20-25.
+- Fits Demomaker if a sprite effect is ever added: the generator can run on the ST at load time
+  or on the PC at build time (the ST has 512 KB, the generator is slow: "7 and 24 passes").
+
+### BIGSPR / STARDEMO texts (Mcoder, `demos/BIGSPR/`)
+
+Scrolltexts and release notes only (record claim: 22 sprites 32x32 in 8 colours per VBL, not
+tracking, Mad Max music). No code information beyond the source `BIGSPR14.S`.
+
+### Packers documentation (`Mcoder/NICK/PACKERS/`)
+
+- `TETRA.DOC` (TetraPack 2.1, Antiaction): two crunchers: "amateur" (normal programs) and
+  "professional / mega-crunch" ($0000-$7FF00, for programs that do not use the OS, loaded as
+  reloc / plain / track-disk). Questions: low-mem, high-mem (always >= $50000 so the
+  decruncher does not overlap the loaded file), scan width = power of two ($800 optimal;
+  doubling it doubles crunch time). Not reusable as code here (no source in the doc).
+- `TRILOGY.DOC` (Tryit Cruncher 1.01, public domain, 1988): absolute-address programs only.
+- For Demomaker, Pack-Ice (`tools/unice.py`, depack in the kernel) stays the packer in use;
+  these tools matter only to identify what a user module was packed with.
+
+### Other text files, summary
+
+| File | Content | Use |
+|---|---|---|
+| `Mcoder/10-20-2007/NEOCHROM.TXT` | NEOchrome Master (Chaos, Delta Force) feature list | none |
+| `Mcoder/10-20-2007/TRANSGRF/LISEZMOI.DOC` | TRANSGRAF: graphic format converter (NEO, N_Vision, Degas, Degas Elite...) | formats reference for `load_image` |
+| `terd/.../ZAPPY_3RD_SCREEN/SPEED.TXT` | not text (binary) | skip |
+| `terd/.../GFA_STUFF/.../FB3.DOC` | Fried Bits Eastern Convention 3 report (35 KB, French) | none |
+| `terd/.../FRACLAND/FRACLAND.DOC` | Fractal landscape generator doc | none |
+| `terd/.../MISC3/DATA.TXT` | `dc.b` pixel data | none |
+| `DNT Crew/DNT_RAM/DNT_RAM.DOC` | binary-ish, not parsed | to check later |
