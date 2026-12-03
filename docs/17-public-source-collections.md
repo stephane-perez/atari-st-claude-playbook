@@ -1,0 +1,93 @@
+# 17 — Public Atari ST source collections (what is in them, what to reuse)
+
+Four public collections were read in December 2026 for the Demomaker project. The owner states that
+they are free or public domain and reusable "as is" in the hacker spirit; this file only **describes**
+them (paths, techniques, what each is good for). The code is **not** copied into this repository
+(rule 5 of `CLAUDE.md` still applies to commercial work); a project that reuses a routine keeps the
+author's name in the file header. Clone commands:
+
+```sh
+git clone --depth 1 --filter=blob:none --sparse https://github.com/ggnkua/Atari_ST_Sources.git
+(cd Atari_ST_Sources && git sparse-checkout set "ASM/DNT Crew" "ASM/Mcoder")      # about 120 MB
+git clone --depth 1 https://github.com/Pierre-Terdiman/Atari_ST.git                # about 145 MB
+git clone --depth 1 https://github.com/NoExtra-Team/framework.git                 # 3 MB
+```
+(`raw.githubusercontent.com` and `git` over HTTPS work from the cloud sandbox; other sites do not.)
+Per-file catalogues (title line, size, techniques detected by keyword search) are in
+`docs/17-catalog/` (about 1 700 source files, 1.4 million lines): `dnt.md`, `mcoder_demos.md`,
+`terd_blood.md`, `terd_cog.md`, `terd_japtro.md`, `terd_rising.md`, `noextra.md`. The tags are a keyword
+heuristic, not a verified reading; open the file before relying on one.
+
+## Where to look for what
+
+| Need | Best source (path) | Notes |
+|---|---|---|
+| Hardware save / restore, ACIA / IKBD, exceptions, resolution change in sync, shifter reset | `ggnkua ... ASM/DNT Crew/INITHARD.S` (+ `HARD_SYS.S` register equates) | `docs/16`, section 6. The most complete one. |
+| Shorter save / restore + STF/STE detection + Alt CPU meter + blitter restart macro | `NoExtra-Team/framework CORE.S` (section "Save/Restore System Routines") | options `SEEMYVBL`, `CLEAN_TIMERS`, `STF_INITS` (Leonard's multi-boot), `ERROR_SYS` (Mickael Pointier's error colours), `TEST_STE`. Also `examples/` (LZ7 depacker, Spectrum 512 viewer, STE blitter + bottom border, timer rasters + 8x8 1-plane scroller) and `READ_ME.TXT` (English). |
+| Compatibility with every Atari | Leonard's article (backup supplied by the owner), `GO2STE.S` (Falcon STE-bus mode: `$FF8007 = $45`) | `docs/16` |
+| ProTracker replay for a plain STF (digi through the YM, 25 / 22 / 19 / 16 / 12 / 9.5 / 6.4 kHz) | `Mcoder/10-19-2007/SNDTRK/PRO12.S` (2 800 lines; "Replay Protracker 1.1B version ST 1.7-1.8", Amiga optimisation by Mcoder, ST optimisation by Terence, 1992-93) | See "STF soundtrack players" below. |
+| Mad Max replayer (COSO + digi formats, 3 kHz-class) | `Mcoder/unreleased/MADMAX/DISK/REPLAY/OPTR124.S`, `OPTR125.S`, `MADMAX/NEWMUS2/OPTR123.S`; `INITSTE.S`, `DIG.S`, `KILLDIG.S` | header says "don't spread this source" (public in this mirror; check the author's wish). Not ProTracker. |
+| NoiseTracker-style replay with a tiny API | `Terdiman CODE/C_O_G/VARIOUS5/EXAMPLE.S` + `PLAYER.BIN`, `MEGABAL.MUS` | `init(d0 = 0 YM2149 / 1 "ST replay", d1 = Timer D data)`, `+4` VBL, `+8` stop, `+12` change mode; "used registers: d7/a5/a6" (clobbered). Same family as Ninja III (see `atari-dck2/docs/format-dmo.md`). |
+| Scrolltext, pre-shifted graphics, left-border-per-line sync | `Mcoder/12-05-2007/TB1/SCROLL/SCROLL.S`; `Mcoder/demos/BIGSPR/BIGSPR14.S`, `FULLSCR/NEW15.S`, `CUBE/CUBE7.S`; `Mcoder/demos/*/TEXT.S` ("scrolltext preprocessor") | 16 pre-shifted copies of the logo, 24-line font copied in 4 byte-wide steps, `rept` unrolled copies. |
+| Line drawing | `Mcoder/demos/LINE/DRAW*.S` (fast line routines, optional drawing into a memory bitplane), `Mcoder/demos/FINAL/DRAW17.S` | compare with SegmentedLine (`atari-dck2/engine/segline`). |
+| 3D engines, rotation, projection | `Mcoder/3D/` (108 files, 248 000 lines: CLAUDE, OBJETS, JC ...), `Mcoder/demos/FINAL/CALC.S` (projection matrix), Terdiman `C_O_G/*/CALC_3D.S`, `BLOOD/3D_STUFF` | not yet read in detail. |
+| Sprites (generated code, 16-pixel columns, restore-free) | Terdiman `C_O_G/SPRITES0..2` (`SPR.S`, `SPR_BLYZ.S`, `NEWTEK.S` = "last sprite routines in generated code") | candidate for a sprite effect. |
+| Rasters, "distorters" | Terdiman `C_O_G/RASTERS` (`DIST1-4.S`), `RISING/FALL` (tunnel `TUNNELF5.S`), `Mcoder/10-20-2007/NEOCHROM.TXT` (rasters documentation) | |
+| Full-screen / overscan | `Mcoder/demos/FULLSCR`, `Mcoder/12-05-2007/TB2/DISK1/MAIN/MAIN3/4.S`, Terdiman `C_O_G/JOURNEY` (`FULLHARD.S` = variable-length fullscreen + hardware scroller), `noextra/examples` | |
+| Packers / depackers | `Mcoder/10-19-2007/PACKERS` (Atomik, Automation, Fire, Ice, Gollum, Pompey, Jek, Bytekill, Minipak + 7 `SOURCES*` folders), `Mcoder/M_PACKER.1_9`, `Mcoder/demos/FULLSCR/PACK14.S`, `LINE/..` ; `noextra/examples/example.LZ7` | candidates to pack the parts of a trackloader demo. |
+| Floppy controller (WD1772) trackloading | `DNT Crew/PROGRAM.FDC` (`DNT5_FDC.S`, `WD_1772.S`, `EXEMPLE.S`) | to replace XBIOS `Floprd` (speed, compatibility). Remember Leonard's wait rule (`docs/16`, section 5). |
+| Boot sectors | `DNT Crew/BOOTSECT`, `BOOT_CDE` (`3D_BOOT`, `DRAWBOOT`, `FULLBOOT`, `HARDBOOT`, `BOOT_V36.S`) | tiny effects in a boot sector. |
+| Blitter | `DNT Crew/BLITTER/BLITTER.S`, `BLITZ_24`, `MONOEMUL` (mono emulator using the blitter) | Mega ST / STE only. |
+| Falcon / DSP | `DNT Crew/FALC_SCR`, `FS.22`, `DNT_PLAY.27` (module player), `SNDTRACK.DSP` | Falcon only. |
+
+## STF soundtrack players: what was found
+
+1. **`PRO12.S` (Mcoder / Terence): ProTracker 1.1B on a plain ST.** Not a DMA player: the mixing of the
+   four voices is computed **in the main loop** (`precalc_digit`, then `mt_music` for the tracker
+   logic) into a buffer of YM volume values (tables of 8 or 10 bits, "GRIFF" or normal volume table),
+   and a **Timer A interrupt** (`soundchip`, vector `$134`) plays the buffer on the YM at 6.4-25 kHz.
+   Words played per VBL at 25 / 22 / 19 / 16 / 12 / 9 / 6 kHz: 518 / 440 / 385 / 316 / 257 / 193 / 129.
+   It loads at `$8000` with a sound buffer at `$1000`, clears its own BSS (it crashed when the BSS was
+   dirty), supports 15- and 31-instrument modules, and has an equaliser. It needs Timer A, so it
+   **conflicts** with any effect that uses Timer A (Demomaker's overscan parts do), and its CPU cost
+   is large (the interrupt at 12-25 kHz). Whether it can be wrapped as a Demomaker player is the next
+   thing to evaluate (module in memory + the init/play/stop split + a clean Timer A handover).
+2. **Ninja III v3.42 / v2.2** (supplied separately, see `atari-dck2`): same family (Timer D, `d7/a5/a6`
+   dedicated), not integrated.
+3. **Noisetracker player from `C_O_G/VARIOUS5/EXAMPLE.S`**: tiny API above, Timer D; source of
+   `player.s` is not in the folder (only `PLAYER.BIN`).
+4. **Mad Max replayer** (`OPTR12x.S`): COSO and digi formats (`*.MUS`), not MODs.
+
+## Collections at a glance
+
+- **ggnkua / Atari_ST_Sources `ASM/DNT Crew`** (137 source files): the toolbox of the French DNT crew
+  (Nullos): hardware library (`INITHARD`, `HARD_SYS`, `INITPRNT`), blitter, FDC, boot sectors,
+  Falcon/DSP (screen drivers, module players, sampling), VCB (Falcon video compatibility 1.4-2.7),
+  TOS patches (`XB_PATCH`, `TOS_AES.SYS`), mono emulator, `STATPLAS.030`, sorting (`TRI`, `ALGO_TRI`).
+- **ggnkua `ASM/Mcoder`** (about 650 text files, 580 000 lines): Mcoder's disks. `demos/` (BIGSPR, CUBE,
+  FINAL, FULLSCR, LINE, MAGNUM, MINI3D, NORTH: 38 000 lines), `3D/` (248 000 lines), `TOKI/` (a game,
+  49 000 lines, many scrollers), `unreleased/` (Mad Max music disk and replayers), `10-19-2007/`
+  (SNDTRK, PACKERS, MAPEDIT, ELF, UNARJ, 68000 tools), `10-20-2007/` (graphics tools and sprite
+  routines), `12-05-2007/` (TB1 / TB2 disks: scroller, overscan main parts), `GAME12`, `DEMINEUR`,
+  `NICK`, `M_PACKER.1_9`.
+- **Pierre-Terdiman / Atari_ST** (`1989_1994/CODE`, 1 115 text files, 800 000 lines): Zappy's code.
+  `BLOOD` (3D, dots, "inverted" effects, flag, boot logo, SPV3 packer tests), `C_O_G` ("Choice of
+  Gods": DHARMAQUATION, FLEXI (Paradox / Flexi scroller, recoded 1991), INTRO&JWOL, INVERTED, JOURNEY
+  (fullscreen), LIGHTSEEDS (about 6 000 lines of rasters + overscan + 3D + tunnel), RASTERS (distorters),
+  SPRITES0-2, VARIOUS 1-5, a 520 ST loader `520LOAD.S`), `JAPTRO` (intro Catseye / Goku, Keops, PMC,
+  MCUBE, DBZ, loader), `RISING` (FALL tunnel, STARS, RUBLENK, Hcland flag), `ZAPPY_OLD`, `VMAX`,
+  `KEOPSGAME`, `JWOL2`, `MISC`, `OTHERS`, `GFA_STUFF`. Also `Devpac_2_23`, `SommarHack_2019`, `2017_2019`.
+- **NoExtra-Team / framework** (14 text files): `CORE.S` (a 970-line demo skeleton: init, double
+  buffering, CPU meter, blitter macro, overscan options, save/restore), `READ_ME.TXT`, `A_LIRE.TXT`,
+  `examples` (LZ7, SPU, STE, STF), `RMAC` (the same intro for the RMAC assembler), `utils` (NEOchrome 2.24,
+  LZ77), `sources/MENU` (a disk menu with a module player and an STF/STE/Falcon compatibility layer).
+
+## Conclusions kept for Demomaker (see `atari-dck2/docs/`)
+
+1. Adopt Leonard's machine set-up (Mega STE 8 MHz, caches off on TT/Falcon, 50 Hz forced) and a
+   complete MFP / vector / YM save and restore modelled on INITHARD / CORE.S.
+2. The STF soundtrack route is `PRO12.S` (Timer A digi) if it can coexist with the effects, or a
+   Timer D player of the Ninja family if the register-reservation problem is solved.
+3. Scrolltext: the pre-shifted font approach (Mcoder) trades memory for CPU; Demomaker's font scroller
+   uses a roxl chain instead (heavy for large 4-plane fonts); a pre-shifted variant is the likely fix.
+4. Packers and the FDC routines are available for later (trackloader size and speed).
