@@ -535,3 +535,12 @@ or Griff's Falcon replay (source not seen) would be the natural choices.
   `ARTICLE3.TXT` as the fastest real-time shifted sprite routine) — a game engine, big; not read.
 - `3D/`, `demos/FINAL/{CALC,OBJETS,FIL29}.S`, `demos/MINI3D/3D6.S`: matrix-based 3D (projection
   matrix constant `CALC.S`), objects with a `DRAW` macro; reference for 3D effects, not read in detail.
+
+### Uko / T.AL — `STE_FullScreen_MOD_Play` (noted, not used for now)
+https://github.com/Uko-TAL/STE_FullScreen_MOD_Play (2019-2020, free, **credit the author**: Uko, The Arctic Land). STE MOD replay designed for
+**fullscreen demos**: fixed execution time (`mp_mix` can be split on the NOPs of a fullscreen routine; `mp_readSong` + `mp_premix` before
+the top border, 3-4 lines), modes Classical / Oversampling / Extreme (with or without volume), all STE DMA frequencies. Author's
+figures: Extreme 4 % @12.5 kHz and 9 % @25 kHz, Classical 15-92 %. Limits: only effects F and C, 36 notes, no finetune / portamento,
+sample memory x3 and several seconds of pre-computation (oversampling / extreme), 6-bit samples in extreme mode; the module has to be
+written for it. Not integrated in Demomaker (Lance by Hacking Lance v13 is the default STE player); kept for a future fullscreen part
+with music.
