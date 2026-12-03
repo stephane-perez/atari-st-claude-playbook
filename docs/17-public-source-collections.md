@@ -268,3 +268,67 @@ through the YM at the same time. What is reusable as a method (not copied):
 - Not usable by Demomaker as is: fullscreen needs exact cycle timing per machine (STF/STE shifter
   and MegaSTE cache/8 MHz differences, docs/16), and Demomaker's multipart kernel keeps the
   VBL/Timer B world. Candidate only for a future dedicated "overscan" part.
+
+### Terdiman C_O_G: the pre-shifted cyclic-buffer scroller (`DHARMAQUATION/SCROLL46.S`, 790 l.)
+
+**This is the technique to remember for a clean scrolltext** (no "wave" on the letters already
+drawn, constant cost per frame). Header: "scroll routine 4/4, without double buffering, 32x32
+fonts, the cyclic buffer takes 20480 bytes". Mechanism, read from the code:
+
+1. The font is a 4-plane picture (`FONTS+34`, 160-byte lines, offsets table `CORES_FONTS`).
+   A character is cut in **halves of 16 pixels (8 bytes)**: `PART_FONTE` alternates 0 / 8.
+2. `BUFFER_SCROLL` holds **4 pre-shifted versions of a 160-byte-wide band of 32 lines**
+   (4 x 160 x 32 = 20480 bytes): shifts of 0, 4, 8 and 12 pixels. Step = 4 pixels per VBL.
+3. Each VBL calls `GEST_SCROLL`, a 4-state machine (`NO_DEC` 0,4,8,12 -> `DEC_0..DEC_3`).
+   Only the **8 new bytes per line** of the band are computed (`HAUT_FONTE` lines): `DEC_0` copies
+   the half-char as is; `DEC_1`/`DEC_3` merge the previous half-char (`SOV_ADR`, kept from the
+   last call: "very important") shifted by 4 with the new one by `LSL/ROL #4 + AND masks + SWAP +
+   OR` on the 2 long words (4 planes); `DEC_2` uses **`MOVEP.L`** (byte-wise 8-pixel shift).
+4. The visible band is then **copied to the screen with `MOVEM.L` only** (no shifting):
+   `GEST_AFFICH` jumps through a table of **20 unrolled routines `AFF_20_00 ... AFF_01_19`**
+   (one per position of the circular read pointer `PT_AFF`, stepping 4 per char), each one
+   copying 160 bytes/line as 4 `MOVEM.L` of up to 11 registers, split at the wrap-around point
+   of the 160-byte cyclic line. `PT_BUF` (write offset, +8, modulo 160) and `PT_AFF` (read, +4,
+   modulo 80) advance together.
+5. Cost per frame: 32 lines x (8-byte merge + 160-byte MOVEM copy), nothing proportional to the
+   scroll step; no erase needed (the whole band is rewritten) and **no double buffering**
+   (the band is overwritten in place; fine here because the copy is fast and done early in the
+   frame). Same idea used by the "impeccable" scrolltexts the user quoted (hypothesis).
+6. Also in this file: ready-made `WAIT`, `CPU` (colour flash while a key is held: scancode $0F =
+   Tab here: the same idea as the Alt CPU meter) and `COUL` macros; **complete MFP save list**
+   (IERA, IERB, ISRA, ISRB, IMRA, IMRB, VR, TACR, TBCR, TCDCR, TADR, TBDR, TCDR, TDDR) restored at
+   `FIN`, with `$FFFA23 <- $C0` for Timer C data (the OS value); keyboard interrupt chain that
+   reads two joystick packets (`$FF`/`$FE` headers) by swapping the `$118` vector; IKBD commands
+   `$80 $01` (reset) at start and exit, `$14` (joystick event reporting); `$484` conterm bits 0-2
+   cleared during the run and set again; PSG volumes cleared at exit with 3 `MOVE.L` writes.
+
+Demomaker relevance: the current `engine/fx_fscroll.s` shifts the whole strip each frame with
+a roxl chain (cost grows with the font size: 32x32 = full bar). **Replacing it by this
+shifted-buffer design (4 steps of 4 px, or 8 steps of 2 px with more buffers) would make the
+cost independent of the shift and fix the unevenness the user reported.** To do after the
+analysis (see the to-do list above).
+
+### Terdiman C_O_G `RASTERS/`: generated chain of Timer B handlers (`RASTOPT2.S`, `DO_TIMER.S`)
+
+- Per-scanline colour changes without a single big handler: at start-up the program **generates
+  200-227 tiny Timer B handlers of 20 bytes** from a 5-long template:
+  `move.l #<next handler>,$120.w` (opcode `21FC`, vector `$0120`), `move.w (a0)+,$FF8240.w`
+  (`31D8 8240`), `bclr #0,$FFFA0F.w` (`08B8 0000 FA0F`, acknowledge in-service bit A0 for Timer
+  B), `rte` (`4E73`); the next-handler address is patched in (`PNT += $14`). Timer B is set
+  to fire every line (event count mode, data 1); colours are read from a per-line table (`A0`).
+- Cost: 1 interrupt per line; fine for a colour bar of one colour (or 1-2 colours), too heavy
+  when the main program needs most of the frame. Related files: `DIST*.S`, `DISTBUF*.S`,
+  `DISTVAL*.S` (distorter: pre-decoded 1-line buffers `BUF1DEC` / `TAB1DEC` pointer tables per
+  line), `PARALAX.S` (parallax), `R_V_H.S`, `RASTERS[2-7].S`, `RASTOPT1/2.S`.
+- Demomaker relevance: an easy "copper bars" effect (fixed table of colours per line, selectable
+  height, one or two bars moving by sine) with the generated chain; no overscan needed.
+
+### Terdiman C_O_G `FLEXI/FLEX_1.S` (2708 l.)
+
+"Paradox Scroller by Dan Nato/Holocaust, 04/02/90; recoded 10/12/91 by Zappy/Holocaust,
+Flexi Killer Scroller" — a vertically-wavy ("flexi") scroller: VBL handler `VBL_FLEXI`
+switches the Timer B vector to `tb_FLEXI` (3 colour registers set per interrupt), a
+`SCREEN_Y_TABLE` and `PIXEL_TABLE_LEFT/RIGHT` for the line-by-line pixel positions, data
+`flexi.dat`, with a star field (250 stars), a 3D part and a decrunch call. Not analysed line by
+line; the flexi look is obtained by choosing a vertical offset **per scanline** (and per column)
+from a sine table. Candidate effect for Demomaker (name "scroll flexi").
