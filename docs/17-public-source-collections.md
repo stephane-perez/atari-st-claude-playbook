@@ -154,3 +154,29 @@ tracking, Mad Max music). No code information beyond the source `BIGSPR14.S`.
 | `terd/.../FRACLAND/FRACLAND.DOC` | Fractal landscape generator doc | none |
 | `terd/.../MISC3/DATA.TXT` | `dc.b` pixel data | none |
 | `DNT Crew/DNT_RAM/DNT_RAM.DOC` | binary-ish, not parsed | to check later |
+
+### NoExtra `sources/` (Programmez! magazine articles) — MENU, PIXEL, RASTERS
+
+- `sources/README.md`: sources are examples from the French magazine *Programmez!* (n°203 rasters,
+  n°207 menu, n°221 dots/graphics). `PIXEL/` = `point.s`, `display.s` (49-55 lines, plot a dot).
+- **`MENU/menu/PLAYER.ASM` (1654 lines): "Replay ST / Replay STe" by WizzCat, 21 May 1991** —
+  a ProTracker-family module replayer with two engines selected by equates:
+  - **STE** (`MUSON` in supervisor mode, uses **no registers**, Timer A running afterwards,
+    `MUSOFF` stops): `FREQ_STE` 0 = 6.259 kHz, 1 = 12.517, 2 = 25.036, 3 = 50.072 (Mega STE/TT);
+    `INC_STE = 3579546 / rate * 65536` (fixed-point step), `LEN_STE` 25/50/100/200 buffer parts,
+    `MVOL_STE` $80. This is a ready-made template for a **frequency choice 12.5/25/50 kHz** in
+    Demomaker (Lance's player has a fixed 50 kHz).
+  - **plain ST** (digital audio on the YM, **uses D5-D7/A6**, turns VBL and all other interrupts
+    off, returns with SR=$2500, timers A and D running): `FREQ` 0 = 6.144, 1 = 8.192, 2 = 12.288,
+    3 = 16.384 kHz (`A_DATA/D_DATA/PARTS/LEN/INC` per rate), `MVOL` >= $40, $60 recommended.
+    Not compatible with a VBL/Timer B demo as is (it owns the machine) -> would have to be run as a
+    "soundtrack part" with its own screen loop, or adapted (open question).
+  - Needs 16 KB workspace after the module ("hangs on an ILLEGAL instruction if too small").
+  - Timers: Timer B line `TIMERB_LINE` 57 used for the menu raster, Timer A data `A_DATA`,
+    Timer D data `D_DATA`; `$FFFA1D` stops C and D, `$FFFA19` stops A before reprogramming.
+- `MENU/menu/EXTRA_V8.s` (1350 l.): the menu itself (font 8x8 `FONT8_8.DAT`, 3D `DATA3D.DAT`,
+  cosine table `COSINUS.DAT`, module `BUBBLEG.MOD`); `MENU/loader/LOADER.S` (398 l.): disk
+  loader with `LOAD.IMG` / `ERROR.IMG` pictures; `MENU/intros/*.PRG`: collection of intros
+  (binaries, not analysed, not to be copied).
+- `examples/example.LZ7/lz77_130.s`: LZ77 depacker (the `.LZ7` pictures/music in the same folder
+  are packed with it); `examples/example.SPU/`: Spectrum 512 (`.SPU`) display example.
