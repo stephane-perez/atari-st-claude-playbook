@@ -378,3 +378,66 @@ resource in the .DMO (hypothesis).
 - `BLOOD/MISC3/OBJ_FULL.S` & `ROTO_WAVE/SMALLCUB.S`: "Cheater V4/V5 = 513.6 lines per VBL!" =
   a polygon/line filler rated in lines per frame (fullscreen 3D), `AFF_BMP3.S` = full colour STE
   BMP viewer ("for the STF it is trivial").
+
+## NoExtra-Team/Sources — `HMD/` and `DEMOS/` (public domain: LICENSE = Unlicense, cloned read-only)
+
+Repository `github.com/NoExtra-Team/Sources` (105 MB, 330 `.s/.asm`; top folders `AL BSW DEMOS ELITE
+EMPIRE EXTRA GRAPHICS HMD`). LICENSE: "free and unencumbered software released into the public
+domain" -> reusable, binaries included. All demos use the same **CORE.S framework** (docs above:
+`NO_BORDER/BOTTOM_BORDER/TOPBOTTOM_BORDER`, `NBECRANS`, `PATTERN`, `SEEMYVBL` (CPU meter on ALT),
+`ERROR_SYS`, `STF_INITS`, `TEST_STE`) plus one `include/*.ASM` per effect, `LZ4_183.ASM`
+(Arnaud Carré's LZ4 68k depacker, `a0` = source, `a1` = destination) for data, `PLAYER.ASM`
+(WizzCat replayers) or SNDH for music.
+
+### What exists, by folder
+
+| Folder | Content |
+|---|---|
+| `DEMOS/2004/ATARIFOR.UM/NOXTRA.S` | 2497 l., 2004 overscan intro |
+| `DEMOS/2011/AC2011/AC2011M1.S` | 6950 l., the largest: music, overscan, scroll, blitter, sprites, rasters |
+| `DEMOS/2015/GUESTHMD`, `2016/FACE-B`, `2016/PUBTRO` | intros; FACE-B includes `3RASTERS`, `ASMLINE` (line routine), `SHADBOBS` (shadow bobs, Timer B logo raster), `STARS3D`, `SCROLEND`, `GREATS` |
+| `DEMOS/2017/SHORTY/*` | **20+ tiny stand-alone effect demos**, one folder each, same skeleton: `scrol8x8`, `scroll_v`, `scrollp`, `bgscroll`, `rastbars`, `raster`, `rastext`, `rlignes`, `rastapla`, `checkers`, `damiers`, `squares`, `field`, `tube`, `curve`, `bounce`, `carre` (+ `POLY_STF.S` polygon), `textcir`, `greetz`, `hidden`, `montagne`, `girls`, `noextra` |
+| `DEMOS/2022/SO_FAST` | Gouraud shading in 3 bitplanes on a 520 STF (`GOURAUD.ASM`, 1053 l.), `MSCROLL`, `BSCROLL`, `FADEIN`, `CLEARFUL`, `DIGITS` |
+| `DEMOS/2026/ERFURT`, `2026/GEMTOS` | newest: `BITBEND.ASM` (sinus/bit-bender scroller in 1 plane, Griff/IC + Atomus), `SCROLL_T`, `DAMIER`, `CLS_GEN` (generated clear), `DOTWAVES` (111 sprites 16x16, 1 plane, Angel/HMD), `SCREEN01-04` (4 overscan screens), `SCROL8x8`, `SCROLV1P` (vertical 1-plane), `RASTERS`, `SQUARES`, `TXTASCII` |
+| `HMD/HALLOF`, `HMD/UNIVITED`, `HMD/TCP_50` | Hemoroids productions: `WAVE`, `LSCROLL`, `CSCROLL`, `STARSH`, `SIN_WAVE`, `SCROL32F` (32-pixel font), `SMALL_S`, `FIZZMAIN`, `SPECTRUM`, `COPYBLIT`, `FADE_IN`, `INTRO`; TCP_50 = menu + disk loader + boot sectors + `mode0-3.s` + `mppdec.s` (MPP depacker, cf docs/13) |
+| `AL`, `BSW`, `ELITE`, `EMPIRE`, `EXTRA` | 31 + 15 + 19 + 3 + 121 further sources (catalogued below) |
+
+### Scrollers found (relevant to the font-scroller quality issue)
+
+1. **1-plane 8x8 scroller** (`SHORTY/scrol8x8`, `SO_FAST/MSCROLL`, Zorro 2): 8-byte glyph copied to a
+   2-byte-wide buffer every 8 pixels, then `roxl` chain along a 20-word buffer line
+   (`roxl i+38(a1) ... roxl i+0(a1)` x 8 lines, **unrolled**, 1 pixel per VBL), then copy of
+   the buffer to **one plane** of the screen (word every 8 bytes). Cost is tiny because only one
+   plane moves; the others hold the background. Pixel-exact, no wave. (Same idea as the
+   Demomaker 1-plane scroll ROM font effect.)
+2. **Pixel-column scroller 64x32** (`SO_FAST/BSCROLL.ASM`, MSD/POV): the font is stored **as
+   columns**: each column of `DEPTH`=32 lines x 4 planes is a long word list; per frame the whole
+   line is redrawn column by column with `MOVEP.L D3,OFF(A1)` + a second `MOVEP.L` 160 bytes
+   below (line doubling x2 = 64 lines high); `char_offset` (0-7) walks inside the glyph.
+   No shifting at all, cost proportional to the number of columns (40 words) — constant
+   whatever the font height; a good fit for large fonts.
+3. **Pre-shifted cyclic buffer 32x32** (Terdiman `SCROLL46.S`, above): 4-pixel steps.
+4. **Bit bender / sinus scroller in 1 plane** (`ERFURT/BITBEND.ASM`): parameters `SpeedB`,
+   `HZoomB` (height zoom), `ASinusB` (amplitude 46), `VSinusB` (speed 3); the wave on the letters is
+   intended there (not for a plain text scroll).
+5. **Vertical scroller 1 plane** (`GEMTOS/SCROLV1P`, `SHORTY/scroll_v`).
+
+### Boot sector / loader pieces (`HMD/TCP_50`)
+
+- `boot/PRGBOOT.S`: writes the boot sector with `Floprd/Flopwr` XBIOS 8/9: `$601C` BRA.S header,
+  OEM `ZORRO2`, code copied at offset 30, **max 452 bytes** of code (error "DEPASSEMENT DE
+  CAPACITE"), checksum word at 510 chosen so the sum of the 256 words is `$1234`; compare with
+  Demomaker's `BOOT.BIN` (kernel_t) — same rule (executable boot sector = word sum $1234).
+- `boot/BOOT_TCP.S`: "Text boot-sector / virus detector": `addq.l #4,4(sp)` skips the HD test on
+  STE; detects a resident reset handler (`$42C` valid + `$426` magic `$31415926` / `$42A` vector =
+  own `reset` routine); text through GEMDOS Cconws; sets 50 Hz.
+- `loader/LOADER.S` (Maartau/Zorro 2, 2009-2025): a PRG that `Mshrink`s itself, shows an LZ4-packed
+  logo, mutes the keyclick (`$484`), resets the IKBD (`$8001`), then chains **"Pexec 0 in a loop"**
+  of several demo files chosen with keys 0/1 (with a test at `$40.w`) — simple multi-PRG launcher.
+
+### LZ4 (Arnaud Carré, `lz4-68k`)
+
+`LZ4_183.ASM` (156-167 lines, "lz4_smallest" variant): block depacker, `a0` source / `a1`
+destination, `little_endian` fix of the frame header; used by every NoExtra release. Candidate
+packer for Demomaker data (faster to depack than Pack-Ice, a bit larger) — tool `lz4` on the PC
+side; to test (nothing measured here).
