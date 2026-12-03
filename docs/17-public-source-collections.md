@@ -180,3 +180,11 @@ tracking, Mad Max music). No code information beyond the source `BIGSPR14.S`.
   (binaries, not analysed, not to be copied).
 - `examples/example.LZ7/lz77_130.s`: LZ77 depacker (the `.LZ7` pictures/music in the same folder
   are packed with it); `examples/example.SPU/`: Spectrum 512 (`.SPU`) display example.
+
+### To do after the analysis (Demomaker)
+
+- **Reuse stsys `sys/init.s` (211 l.) and `sys/exit.s` (105 l.)** (and `sys/cookie.s`, `sys/timers.s`,
+  `sys/falcon.s`, `sys/vbl.s`) for the system save/restore of Demomaker's kernels, instead of the
+  home-made `sys_quiet` / `sys_restore` / `machine_setup` / `machine_restore` in `engine/seq.inc`.
+  Compare both, adopt the stsys code (credit Evil/DHS in the headers), then re-test on STF, STE,
+  Mega STE and Falcon. The author of stsys pointed this out: it was not done at the first pass.
