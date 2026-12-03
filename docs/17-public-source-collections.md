@@ -82,15 +82,31 @@ heuristic, not a verified reading; open the file before relying on one.
   `examples` (LZ7, SPU, STE, STF), `RMAC` (the same intro for the RMAC assembler), `utils` (NEOchrome 2.24,
   LZ77), `sources/MENU` (a disk menu with a module player and an STF/STE/Falcon compatibility layer).
 
-## Conclusions kept for Demomaker (see `atari-dck2/docs/`)
+## Conclusions kept for Demomaker (see `atari-dck2/docs/`) — updated after the whole analysis
 
-1. Adopt Leonard's machine set-up (Mega STE 8 MHz, caches off on TT/Falcon, 50 Hz forced) and a
-   complete MFP / vector / YM save and restore modelled on INITHARD / CORE.S.
-2. The STF soundtrack route is `PRO12.S` (Timer A digi) if it can coexist with the effects, or a
-   Timer D player of the Ninja family if the register-reservation problem is solved.
-3. Scrolltext: the pre-shifted font approach (Mcoder) trades memory for CPU; Demomaker's font scroller
-   uses a roxl chain instead (heavy for large 4-plane fonts); a pre-shifted variant is the likely fix.
-4. Packers and the FDC routines are available for later (trackloader size and speed).
+Priority order proposed (to be confirmed with the user before any work):
+
+1. **System save / restore**: reuse stsys `sys/init.s` + `sys/exit.s` (see "To do" at the end of this
+   file), completed by the checklist of docs/16 (Leonard, INITHARD, CORE.S, Terdiman `SCROLL46.S` MFP
+   list). Re-test on STF, STE, Mega STE, Falcon.
+2. **Font scroller**: replace the roxl-chain shifting of `fx_fscroll.s` by the **pre-shifted cyclic
+   buffer** of Terdiman `SCROLL46.S` (constant cost, no erase, pixel-exact) or by the **column
+   (MOVEP) scroller** of `BSCROLL.ASM` for very big fonts. Keep the 1-plane roxl scrollers
+   (Zorro 2 `MSCROLL`) as the cheap "small scroll" effect.
+3. **STF soundtrack**: the WizzCat replay ST (16 kHz, 6-16 kHz choice, own Timer A/D, takes D5-D7 and
+   A6, switches off the other interrupts) or Mad Max `OPTR12x` (choice of timer, D4/A4/A5 free) —
+   both are timer-driven YM digits; Demomaker needs a "soundtrack part" mode without Timer B/overscan
+   effects, or a register-reservation scheme. For STE: WizzCat STE replay gives the 12.5/25/50 kHz
+   choice as an alternative to Lance's fixed 50 kHz. Falcon: DNT DSP player (licence!) or Griff's.
+4. **New effects with ready references**: copper bars via a generated chain of Timer B handlers
+   (Terdiman RASTERS), flexi scroller (`FLEX_1.S`), bit-bender scroller (`BITBEND.ASM`), dot waves
+   (`DOTWAVES.ASM`), vertical 1-plane scroller, shadow bobs, gouraud 3-plane (SO_FAST), polygon
+   (Dracula `POLYGONE.ASM`), generated-code sprites (Mcoder article).
+5. **Overscan** (fullscreen) parts: only as a dedicated part type after the multi-machine tests;
+   references: Terdiman `FULLHARD.S` (compact skeleton), Mcoder `NEW15.S` (macros), Leonard's rules.
+6. **Data packers / loaders**: Pack-Ice stays; LZ4 (Arnaud Carré) is the fast alternative;
+   the NoExtra `PRGBOOT.S` (452 bytes, checksum $1234) and `LOADER.S` (Pexec chain) are small
+   references for the boot sector and for a multi-PRG launcher.
 
 ## Technique notes extracted from the collections' text files
 
