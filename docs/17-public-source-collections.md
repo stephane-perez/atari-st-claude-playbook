@@ -472,3 +472,20 @@ side; to test (nothing measured here).
   `$FF82C0/$FF82C2` video mode, `$FF8266` ST shift mode, `$FF820A` = `$200`, `$FF8210` line
   width) from "ScreensPain" (Chris/AURA & Scandion/Mugwumps, 1993) — the Falcon video tables
   that docs/16 asks for.
+
+### DNT Crew documentation (`ggnkua/ASM/DNT Crew/`, texts read)
+
+| Folder / file | What it is | Retained |
+|---|---|---|
+| `DNT_PLAY.27/DSP_PLAY.DOC` (v2.7, Nullos 1994) | **Falcon 030 soundtracker player using the DSP56001** as the mixer: `DSP_PLAY.S` (68030 side), `DSPMIX_0/1/2.ASM` (DSP mixers: plain / with balance / with balance + linear interpolation 50 kHz), `MOD_NTK4.S` (module converter "la moulinette"), `MINIPLAY.S/.TTP` (stand-alone player), `HARD_SYS.S`, `TOS_030.S` (TOS 4.0 macros), `READWRIT.ASM` (DSP host-port macros). **Licence: freeware but NOT public domain** — tell the author for non-profit use, ask permission for commercial use; the files must be distributed together. API: init, then call **`Player+12` at 50 Hz** (registers are saved by the routine); with `NO_TEMPO` removed and the 50 Hz interrupt on Timer D the player reprograms Timer D itself for the module's tempo, only tempos > 49 Hz are accepted (below 48 Hz it may crash, 60 Hz tolerated); `NO_FTUNE` and `NO_FTEST` remove finetune and the frequency test |
+| `STEREO!.1_0` (Real Stereo Machine, Nullos 1994) | DSP effects (enhanced mono / stereo); uses the **E-F command (`EFx`, "Funk It") of the MOD format as a voice balance** 0-F left to right | trick: free MOD effect used for panning |
+| `FALCPLAY/FALCPLAY.TXT` (Griff / Electronic Images) | "Pro-Tracker V2.1a replay, Falcon 1.0p": 50 kHz 16-bit stereo, 32-bit interpolation, install `.PRG` as the viewer of `.MOD` or as `.TTP` | candidate Falcon soundtrack player (no source read here) |
+| `VCB.1_4/1_6/2_7` (VertiConf-Boot, Nullos 1993-94) | boot-sector patch that makes ST games run on a Falcon: the 68030 / hardware differences are "caught up" by a resident corrector | useful list of Falcon incompatibilities (read the doc for the details when working on Falcon) |
+| `MONOEMUL/MONO_EMU.DOC` (Mick West, 1988) | mono emulator: run high-resolution-only programs on a colour monitor | none |
+| `BOOTSECT/README.TXT` (Nullos 1992), `POVBOOT/*.DOC` | `GAMEBOOT` / `ZOOMBOOT` boot-sector programs, installed with `BOOTER_2.PRG`; label `TEST` equ 0 = desktop, equ 1 = bootable; POV boot = 16x16 logo patterns via `GRABLOGO` + `POVBOOT.PRG` (Boris/Persistence of Vision); warning not to write a boot sector on a game disk | boot sector examples |
+| `DNT_RAM.DOC` | compressed/binary file, unreadable here | skip |
+| `PROTOCOL.GEM`, `ACCENT.3/302`, `FALC_SCR.20`, `FS.22`, `MONPATCH.3_6`, `DIVERS.DSP` | GEM protocol docs (French), accents accessory, Falcon screen switcher, Monst patch, DSP instruction / XBIOS (`DSPXBIOS.TXT`, `DSP_INST.TXT`) | references only |
+
+Falcon soundtrack options for a future Demomaker player type: (1) Lance's PT 50 kHz does not work
+on a Falcon as is (STE DMA-compatible mode only); (2) the DNT DSP player (licence to respect)
+or Griff's Falcon replay (source not seen) would be the natural choices.
