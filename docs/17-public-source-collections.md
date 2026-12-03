@@ -441,3 +441,34 @@ domain" -> reusable, binaries included. All demos use the same **CORE.S framewor
 destination, `little_endian` fix of the frame header; used by every NoExtra release. Candidate
 packer for Demomaker data (faster to depack than Pack-Ice, a bit larger) — tool `lz4` on the PC
 side; to test (nothing measured here).
+
+### NoExtra-Team/Sources — other folders (`AL`, `BSW`, `ELITE`, `EMPIRE`, `EXTRA`)
+
+- `AL/AL_00 ... AL_22` (+ `BONUS`): the "Atari Legend" intro series (Zorro 2, Atomus), 1100-11100
+  lines each, all on the CORE framework ("Asm Intro Code Atari ST v0.42/0.44"). `AL_05` = "the DCK
+  style". `AL_16/POLYGONE.ASM` (1314 l.): **polygon routine by Dracula/Positivity (03-10-93)**,
+  call `a0` = screen, `a1` = vertex coordinates (x,y words, 4 bytes per vertex), `d0.w` = vertex
+  count; starts with ymin/ymax/index of ymin search — a clean filler to read for a polygon effect.
+  `AL_02/{code,mods}/pt_src50.s` = **Lance's PT replay 50 kHz (the same as `engine/lance/` in
+  Demomaker)**, with `replay50.s`: example showing how to **measure its CPU load** (invert
+  palette while `mt_Paula` runs, `% = 200*n/625` of raster lines; the header claims ~30 % of the
+  CPU at 50 kHz, "four times faster than the first routine", licence "CardWare"). The copy used
+  in the NoExtra tree differs from ours only by the TT `machine` flag and `HEAD=%011` (fast RAM for
+  TT) — "fix by ray//.tSCc. 2k3" — see the diff in the Demomaker header.
+- `BSW/` (Bootsector Wars? 15 sources, Zorro 2/MjjProd, Atomus) incl. the big `BSW_145.S` (12600
+  l.); `BSW_*/_gfx/*.S` are NEOchrome V2.24 "cut buffer" exports (graphics as assembler source).
+- `ELITE/ELITE_00 ... 13` (13 intros, `LZ77_130.ASM` = LZ77 depacker 59 lines, `void d_lz77
+  (a0 = packed, a1 = dest)`), `ELITE/_boot/BOOT00.S`, `PRGBOOT.S`: boot sector writer v1.0.
+- `EMPIRE/Empire.1-3` (`MAARTAU1-3.S`, 1800-3000 l.).
+- `EXTRA/Menu.1 ... Menu.9`: nine disk-magazine menus (EXTRA_V1..V9). `Menu.5` includes a full
+  **reverse-engineered disk** (`_src/*.REV/{EASYRIDE,REVERSE,_REBUILD}`: for each program the three
+  stages — raw disassembly, cleaned, rebuilt — a good example of the workflow in docs/03, e.g.
+  `THE_END`, `WIND` (23277 l.), `INTRO`, `MAIN`, `_REPLAY.SPL/REPLAY_H.S|REPLAY_M.S`: a sample
+  replay driven by MFP interrupts (`SETINT`, `SETFREQ`, `SETSND`, `SAVEMFP`/`ENABMFP`), 491 lines,
+  not analysed yet). `Menu.9/_anim/asm/COPYBLIT.ASM` (67 l.): **Line-A blitter copy**.
+  `EXTRA/_src/loader/st/LOADER.S`: the "double pexec 0" loader; `loader/falcon/`: Falcon loader
+  (`LOADER_F.S`, 935 l.) + **Falcon VGA 320x240 16 colours 50 Hz register tables**
+  (`320X240V.S` / `320X240R.S` for VGA / RGB: `$FF8282-$FF82AA` horizontal/vertical timing,
+  `$FF82C0/$FF82C2` video mode, `$FF8266` ST shift mode, `$FF820A` = `$200`, `$FF8210` line
+  width) from "ScreensPain" (Chris/AURA & Scandion/Mugwumps, 1993) — the Falcon video tables
+  that docs/16 asks for.
