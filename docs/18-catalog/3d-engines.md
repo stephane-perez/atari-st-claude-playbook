@@ -82,7 +82,7 @@ Terdiman generated spans), and whether memory for the clip tables / generated co
 ## Result of the integration in Demomaker (December 2026)
 
 - **Mcoder polygon engine + CALCPROJ**: integrated (Polygone, Faces pleines, Fil de fer): Hatari 985 -> 802, 1070 -> 722, 800 -> 400 VBL per 400 images.
-- **Terdiman log/exp rotation + `COEFF2.3D` perspective table**: integrated in the dot torus. Pitfalls met: (1) a **zero coefficient added to a
+- **Zappy (Terdiman) log/exp rotation + `COEFF2.3D` perspective table**: integrated in the dot torus. Pitfalls met: (1) a **zero coefficient added to a
   zero coordinate overflows the log index** (`3*LONG_EXP/2 + 3*LONG_EXP/2` > 32767: replace a zero matrix coefficient by log 0 = 1/256);
   (2) the table needs 31 950 bytes of EXP buffer + 17 KB of data; (3) `ROTATE_ALL` as published has an automodified translation with a
   typo (`ADDI.W #..,D2` after the Y load) - we dropped the translation. Measured (Hatari, 144 points, tick repeated 4 times per frame
