@@ -34,6 +34,9 @@ Everything written here was met in real work; the pitfalls are not theoretical.
 10. **Do not name new projects in `docs/07`.** Case studies added from now on describe the
     game or program by its genre and technique only (e.g. "Platform game"), never by its
     title or the project's name. Existing entries are kept as they are.
+11. **Never write demo routines yourself** (effects, scrollers, fills, rasters, replayers, optimised loops): the owner
+    supplies the code from the community; Claude only integrates, adapts and measures it. If a routine is needed,
+    ask. Set by the owner on 3 December.
 
 ## Setup (≈ 5 minutes)
 
