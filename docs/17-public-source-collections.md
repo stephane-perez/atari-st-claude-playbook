@@ -188,3 +188,47 @@ tracking, Mad Max music). No code information beyond the source `BIGSPR14.S`.
   home-made `sys_quiet` / `sys_restore` / `machine_setup` / `machine_restore` in `engine/seq.inc`.
   Compare both, adopt the stsys code (credit Evil/DHS in the headers), then re-test on STF, STE,
   Mega STE and Falcon. The author of stsys pointed this out: it was not done at the first pass.
+
+### WizzCat / Delta Force "STFM Pro-Tracker Replay" (`wizzcat.s`, 27 KB, supplied by the user, public)
+
+Header: "STFM Pro-Tracker Replay by Wizzcat/Delta Force, savagely ripped from an old PHF intro by
+Grz, 21/5/04". It is the same engine as the `PLAYER.ASM` ST half in NoExtra `sources/MENU`
+(see above), here as a stand-alone, 1 file, Devpac syntax, with the test loader. Read in full:
+
+- **API**: `muson` (supervisor; computes tables, saves MFP, installs vectors, returns with
+  `SR=$2500` and a6 = sample buffer), `musoff` (restores vectors/MFP, clears the YM). Module
+  `incbin`ed after the code (`data`), 31-sample ProTracker `.MOD`; the sample area is moved
+  to the stack workspace by `prepare` and rebuilt with each loop padded to > 320 bytes
+  (+320 bytes of safety); `illegal` if the workspace after the module is too small.
+- **Principle (all interrupt-driven, the main program is free)**:
+  - **Timer A** (`playvec`, vector $134, data `A_DATA`, prescaler 2 = /10) at the replay rate:
+    `move.w (a6)+,d7 / lsl #4 / movem.l snd_tab(pc,d7.w),d5-d7 / movem.l d5-d7,$FF8800.w`.
+    It writes **three YM volume registers at once** (regs 8,9,10 in one MOVEM, the value pairs
+    are in `snd_tab`, 16 bytes per entry, ~900 entries: a 4-voice sample sum -> 3 channel volume
+    combination, the "emulator" table). Tone/mixer register 7 is $FF (tones off), so the chip is
+    used as a 3-channel DAC. **It clobbers D5-D7 and keeps its read pointer in A6**: these 4
+    registers must never be touched by the main program (same constraint as Ninja).
+  - **Timer D** (`timerd`, vector $110, data `D_DATA`, prescaler $06) fires once per buffer of
+    `LEN` samples, immediately sets `SR=$2500` so that Timer A can nest, mixes the next buffer
+    (4 voices, **fully unrolled `REPT LEN`**: `add.w d2,d0 / addx.w d3,d1 / move.b 0(a0,d1.l),d4 /
+    move.b 0(a1,d4.w),d4 / add.w d4,(a3)+`, 16-bit fixed-point step from the `stab` period table,
+    volume through a 65x256 table `vtab`), swaps the two buffers `samp1/samp2`, and every
+    `PARTS+1` buffers calls `music` (the ProTracker tick, 50 Hz: 4 x 82 samples at 16.384 kHz).
+  - MFP set-up: `IERA=$20` (A) and `IERB=$10` (D) only, IMR likewise; `$FA17` bit 3 cleared
+    (automatic end of interrupt). **Every other MFP source is disabled** (Timer B, keyboard,
+    Timer C...); at `SR=$2500` the VBL (level 4) is masked, so a program must either poll the
+    screen / use `SR=$2300` or accept no VBL while the music runs.
+  - Parameters (rate, `A_DATA`, `D_DATA`, `PARTS`, `LEN`, `INC=3579546/rate*65536`):
+    6.144 kHz (40,164,3,41), 8.192 (30,123,4,41), 12.288 (20,82,6,41), 16.384 (15,123,4,82).
+    `MVOL` $60 (>= $40; low = distortion, high = noise).
+  - Cost: the unrolled mixing code is large (4 x LEN x ~5 instructions) and the mixing eats a
+    large share of the CPU (estimate, not measured: roughly half the frame at 16 kHz). Tables:
+    `vtab` 16.6 KB, `stab` 3.5 KB, `snd_tab` ~14 KB, 2 buffers of LEN words, + module + workspace.
+- **Verdict for Demomaker (hypothesis, not tested)**: usable as the **STF soundtrack player**
+  (type "soundtrack", player "WizzCat"): no Timer B / no keyboard interrupts during the music,
+  so (1) incompatible with effects driven by Timer B rasters or overscan, (2) the kernels must
+  keep D5-D7/A6 away from effects (the engine's frame variables currently live in A6),
+  (3) the sequencer's `wait_vbl` must not depend on a masked VBL. A usable first step is a
+  dedicated "STF soundtrack" part type with simple effects (scrollers, pictures, fades), a
+  frequency choice (6-16 kHz) and a CPU warning in the editor. To be checked in Hatari (the YM
+  DAC is faithfully emulated by Hatari only with its YM-voice-mixing option).
