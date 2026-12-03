@@ -14,7 +14,7 @@ git clone --depth 1 https://github.com/NoExtra-Team/framework.git               
 ```
 (`raw.githubusercontent.com` and `git` over HTTPS work from the cloud sandbox; other sites do not.)
 Per-file catalogues (title line, size, techniques detected by keyword search) are in
-`docs/17-catalog/` (about 1 700 source files, 1.4 million lines): `dnt.md`, `mcoder_demos.md`,
+`docs/18-catalog/` (about 1 700 source files, 1.4 million lines): `dnt.md`, `mcoder_demos.md`,
 `terd_blood.md`, `terd_cog.md`, `terd_japtro.md`, `terd_rising.md`, `noextra.md`. The tags are a keyword
 heuristic, not a verified reading; open the file before relying on one.
 
@@ -22,9 +22,9 @@ heuristic, not a verified reading; open the file before relying on one.
 
 | Need | Best source (path) | Notes |
 |---|---|---|
-| Hardware save / restore, ACIA / IKBD, exceptions, resolution change in sync, shifter reset | `ggnkua ... ASM/DNT Crew/INITHARD.S` (+ `HARD_SYS.S` register equates) | `docs/16`, section 6. The most complete one. |
+| Hardware save / restore, ACIA / IKBD, exceptions, resolution change in sync, shifter reset | `ggnkua ... ASM/DNT Crew/INITHARD.S` (+ `HARD_SYS.S` register equates) | `docs/17`, section 6. The most complete one. |
 | Shorter save / restore + STF/STE detection + Alt CPU meter + blitter restart macro | `NoExtra-Team/framework CORE.S` (section "Save/Restore System Routines") | options `SEEMYVBL`, `CLEAN_TIMERS`, `STF_INITS` (Leonard's multi-boot), `ERROR_SYS` (Mickael Pointier's error colours), `TEST_STE`. Also `examples/` (LZ7 depacker, Spectrum 512 viewer, STE blitter + bottom border, timer rasters + 8x8 1-plane scroller) and `READ_ME.TXT` (English). |
-| Compatibility with every Atari | Leonard's article (backup supplied by the owner), `GO2STE.S` (Falcon STE-bus mode: `$FF8007 = $45`) | `docs/16` |
+| Compatibility with every Atari | Leonard's article (backup supplied by the owner), `GO2STE.S` (Falcon STE-bus mode: `$FF8007 = $45`) | `docs/17` |
 | ProTracker replay for a plain STF (digi through the YM, 25 / 22 / 19 / 16 / 12 / 9.5 / 6.4 kHz) | `Mcoder/10-19-2007/SNDTRK/PRO12.S` (2 800 lines; "Replay Protracker 1.1B version ST 1.7-1.8", Amiga optimisation by Mcoder, ST optimisation by Terence, 1992-93) | See "STF soundtrack players" below. |
 | Mad Max replayer (COSO + digi formats, 3 kHz-class) | `Mcoder/unreleased/MADMAX/DISK/REPLAY/OPTR124.S`, `OPTR125.S`, `MADMAX/NEWMUS2/OPTR123.S`; `INITSTE.S`, `DIG.S`, `KILLDIG.S` | header says "don't spread this source" (public in this mirror; check the author's wish). Not ProTracker. |
 | NoiseTracker-style replay with a tiny API | `Terdiman CODE/C_O_G/VARIOUS5/EXAMPLE.S` + `PLAYER.BIN`, `MEGABAL.MUS` | `init(d0 = 0 YM2149 / 1 "ST replay", d1 = Timer D data)`, `+4` VBL, `+8` stop, `+12` change mode; "used registers: d7/a5/a6" (clobbered). Same family as Ninja III (see `atari-dck2/docs/format-dmo.md`). |
@@ -35,7 +35,7 @@ heuristic, not a verified reading; open the file before relying on one.
 | Rasters, "distorters" | Terdiman `C_O_G/RASTERS` (`DIST1-4.S`), `RISING/FALL` (tunnel `TUNNELF5.S`), `Mcoder/10-20-2007/NEOCHROM.TXT` (rasters documentation) | |
 | Full-screen / overscan | `Mcoder/demos/FULLSCR`, `Mcoder/12-05-2007/TB2/DISK1/MAIN/MAIN3/4.S`, Terdiman `C_O_G/JOURNEY` (`FULLHARD.S` = variable-length fullscreen + hardware scroller), `noextra/examples` | |
 | Packers / depackers | `Mcoder/10-19-2007/PACKERS` (Atomik, Automation, Fire, Ice, Gollum, Pompey, Jek, Bytekill, Minipak + 7 `SOURCES*` folders), `Mcoder/M_PACKER.1_9`, `Mcoder/demos/FULLSCR/PACK14.S`, `LINE/..` ; `noextra/examples/example.LZ7` | candidates to pack the parts of a trackloader demo. |
-| Floppy controller (WD1772) trackloading | `DNT Crew/PROGRAM.FDC` (`DNT5_FDC.S`, `WD_1772.S`, `EXEMPLE.S`) | to replace XBIOS `Floprd` (speed, compatibility). Remember Leonard's wait rule (`docs/16`, section 5). |
+| Floppy controller (WD1772) trackloading | `DNT Crew/PROGRAM.FDC` (`DNT5_FDC.S`, `WD_1772.S`, `EXEMPLE.S`) | to replace XBIOS `Floprd` (speed, compatibility). Remember Leonard's wait rule (`docs/17`, section 5). |
 | Boot sectors | `DNT Crew/BOOTSECT`, `BOOT_CDE` (`3D_BOOT`, `DRAWBOOT`, `FULLBOOT`, `HARDBOOT`, `BOOT_V36.S`) | tiny effects in a boot sector. |
 | Blitter | `DNT Crew/BLITTER/BLITTER.S`, `BLITZ_24`, `MONOEMUL` (mono emulator using the blitter) | Mega ST / STE only. |
 | Falcon / DSP | `DNT Crew/FALC_SCR`, `FS.22`, `DNT_PLAY.27` (module player), `SNDTRACK.DSP` | Falcon only. |
@@ -87,7 +87,7 @@ heuristic, not a verified reading; open the file before relying on one.
 Priority order proposed (to be confirmed with the user before any work):
 
 1. **System save / restore**: reuse stsys `sys/init.s` + `sys/exit.s` (see "To do" at the end of this
-   file), completed by the checklist of docs/16 (Leonard, INITHARD, CORE.S, Terdiman `SCROLL46.S` MFP
+   file), completed by the checklist of docs/17 (Leonard, INITHARD, CORE.S, Terdiman `SCROLL46.S` MFP
    list). Re-test on STF, STE, Mega STE, Falcon.
 2. **Font scroller**: replace the roxl-chain shifting of `fx_fscroll.s` by the **pre-shifted cyclic
    buffer** of Terdiman `SCROLL46.S` (constant cost, no erase, pixel-exact) or by the **column
@@ -282,7 +282,7 @@ through the YM at the same time. What is reusable as a method (not copied):
   `TRILOC` = vertical sort of the lines for code optimisation, `INSERT/GETMAX` = frequency
   count used to choose which values stay in registers (same two-pass idea as `ARTICLE3.TXT`).
 - Not usable by Demomaker as is: fullscreen needs exact cycle timing per machine (STF/STE shifter
-  and MegaSTE cache/8 MHz differences, docs/16), and Demomaker's multipart kernel keeps the
+  and MegaSTE cache/8 MHz differences, docs/17), and Demomaker's multipart kernel keeps the
   VBL/Timer B world. Candidate only for a future dedicated "overscan" part.
 
 ### Terdiman C_O_G: the pre-shifted cyclic-buffer scroller (`DHARMAQUATION/SCROLL46.S`, 790 l.)
@@ -369,7 +369,7 @@ A compact, **working STF fullscreen skeleton** worth studying before writing any
   different number of NOPs: the delay before the left-border switch is what shifts the picture
   in 4-pixel-ish steps — no STE hardware scroll register needed.
 - To port to Demomaker (not done): timings are for an 8 MHz STF; STE, Mega STE, Falcon need
-  the other rules of docs/16.
+  the other rules of docs/17.
 
 ### Terdiman BLOOD `MISC/EXEMPLE.S` — `.BNK` sprite bank format (documented in the file)
 
@@ -487,7 +487,7 @@ side; to test (nothing measured here).
   (`320X240V.S` / `320X240R.S` for VGA / RGB: `$FF8282-$FF82AA` horizontal/vertical timing,
   `$FF82C0/$FF82C2` video mode, `$FF8266` ST shift mode, `$FF820A` = `$200`, `$FF8210` line
   width) from "ScreensPain" (Chris/AURA & Scandion/Mugwumps, 1993) — the Falcon video tables
-  that docs/16 asks for.
+  that docs/17 asks for.
 
 ### DNT Crew documentation (`ggnkua/ASM/DNT Crew/`, texts read)
 

@@ -4,7 +4,7 @@ Sources: Leonard / Oxygene, *Writing low level stuff on every ATARI* (15/08/2004
 supplied by the owner, the original site `leonard.oxg.free.fr` is not reachable from the cloud
 sandbox), the NoExtra framework (`CORE.S`, option `STF_INITS`, "source code from Arnaud Carré" =
 Leonard), the DNT Crew `INITHARD.S` / `HARD_SYS.S` and `GO2STE.S`, and Pierre Terdiman's
-`EXAMPLE.S` (see `docs/17`). Everything below is **read from those sources and that article**; the
+`EXAMPLE.S` (see `docs/18`). Everything below is **read from those sources and that article**; the
 Demomaker-specific part at the end says what was run in Hatari.
 
 ## 1. Detect the machine (do it first, a boot sector is a good place)

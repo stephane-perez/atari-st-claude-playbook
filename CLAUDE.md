@@ -86,8 +86,8 @@ sh scripts/smoke-test.sh                # proves the chain: vasm -> Hatari -> TO
 
 ## Typical workflows
 
-- **Demo that must run on every Atari / restore the machine cleanly**: `docs/16-every-atari.md` before writing the
-  init and exit code; `docs/17` to find a routine in the public collections.
+- **Demo that must run on every Atari / restore the machine cleanly**: `docs/17-every-atari.md` before writing the
+  init and exit code; `docs/18` to find a routine in the public collections.
 - **Any run longer than ~20 s, or repeated** (init that takes a long time, WAV recording, bug hunt): do not wait in
   real time. Use fast forward (`--fast-forward yes`, AltGr + X) and a **saved state** taken once
   at the interesting moment, then start every trial from it (docs/04 "Saved machine state").
@@ -145,5 +145,6 @@ Full catalogue: `docs/06-pitfalls.md`.
 | `docs/13-mpp-multipalette.md` | MPP multi-palette / overscan pictures (zerkman/mpp): modes, limits per machine, format — not in the repo |
 | `docs/14-stsys-demosystem.md` | ST Synclock Demosystem 1.0 (Evil / DHS): parts, sequencer, music players, fullscreen/syncscroll templates — not in the repo, no licence |
 | `docs/15-disk-structures.md` | Atari disk structures: AHDI root sector, GEM/BGM/XGM/ICD, boot sector, FAT, directory entries; MBR/GPT, VFAT long names, FAT32/XHDI ids; testing disk tools in Hatari; Lattice→GCC pitfalls |
-| `docs/16-every-atari.md` | Making an ST demo run on every Atari (Leonard's rules: cookie `_MCH`, video, caches, 8 MHz Mega STE, Timer A music, Falcon/CT60), full save / restore of the system (INITHARD, CORE.S) |
-| `docs/17-public-source-collections.md` | Public source collections (DNT Crew, Mcoder, Pierre Terdiman, NoExtra framework): where to find a save/restore, an STF ProTracker replay, scrollers, sprites, packers, FDC code; per-file catalogues in `docs/17-catalog/` |
+| `docs/16-blitter.md` | BLiTTER: machines, registers, HOP/OP, cycle costs, SKEW/NFSR/FXSR/ENDMASKs, sprites and masks, HOG vs shared mode, smudge/c2p/code-generation tricks; full 2012 FAQ in `third_party/blitter-faq/` |
+| `docs/17-every-atari.md` | Making an ST demo run on every Atari (Leonard's rules: cookie `_MCH`, video, caches, 8 MHz Mega STE, Timer A music, Falcon/CT60), full save / restore of the system (INITHARD, CORE.S) |
+| `docs/18-public-source-collections.md` | Public source collections (DNT Crew, Mcoder, Pierre Terdiman, NoExtra framework): where to find a save/restore, an STF ProTracker replay, scrollers, sprites, packers, FDC code; per-file catalogues in `docs/18-catalog/` |
