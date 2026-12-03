@@ -332,3 +332,49 @@ switches the Timer B vector to `tb_FLEXI` (3 colour registers set per interrupt)
 `flexi.dat`, with a star field (250 stars), a 3D part and a decrunch call. Not analysed line by
 line; the flexi look is obtained by choosing a vertical offset **per scanline** (and per column)
 from a sine table. Candidate effect for Demomaker (name "scroll flexi").
+
+### Terdiman BLOOD `LOGO_KEYBOARD/FULLHARD.S` (436 l., "Fullscreen + Hardscroll", Zappy/Holocaust)
+
+A compact, **working STF fullscreen skeleton** worth studying before writing any overscan part:
+- Start-up: supervisor, all exception vectors $08-$20 -> `FIN`, `$68` (HBL) -> `rte`, MFP IER/IMR
+  A and B cleared, VBL vector set, **IKBD `$12` (mouse off)**, Timer B vector = `rte`.
+- Sync by interrupt: VBL starts a **one-shot Timer A** (prescale 4, data 99); in its handler
+  `STOP #$2100` + `MOVE #$2700,SR` + `MOVE #$2300,(SP)` gives a deterministic phase (the
+  interrupt wakes the CPU at an exact instruction boundary), then a `DBF` delay and the **top
+  border removal**: write 0 to `$FF820A` (60 Hz) then 2 (50 Hz) with 6 `NOP` between.
+- Fine phase: `MOVE.B (A6),D7` (`$FF8209`) loop until non-zero, `SUB.W D7,D6 / LSL.W D6,D1` to
+  absorb the 0-3 cycle jitter, followed by `DCB n,$4E71` NOP padding.
+- Per line (`FULLSCREEN` loop, 228 lines): **left border** `MOVE A4,(A4)` / `MOVE.B #0,(A4)`
+  (A4 = `$FF8260`: switch to high res and back to low), **right border** `MOVE.B #0,(A3)` /
+  `MOVE A4,(A3)` (A3 = `$FF820A`: 60 Hz then back) separated by `DCB 88,$4E71`-style delays,
+  third switch at the end of line for the bottom/stabilising; each phase is padded to 512 cycles.
+- **"Hardscroll"** (horizontal fine scroll, STF): before each frame's lines, 9 calls
+  `MOVE.L (A2)+,A1 / JSR (A1)` jump into a table (`DATA_HS`, `PT_HARD`) of small routines with a
+  different number of NOPs: the delay before the left-border switch is what shifts the picture
+  in 4-pixel-ish steps — no STE hardware scroll register needed.
+- To port to Demomaker (not done): timings are for an 8 MHz STF; STE, Mega STE, Falcon need
+  the other rules of docs/16.
+
+### Terdiman BLOOD `MISC/EXEMPLE.S` — `.BNK` sprite bank format (documented in the file)
+
+`.W` count; then per sprite 3 words+... : width (px), height, `.L`/`.W` offset from file start (the
+example's loader adds the base address to the offsets: 8 bytes per header entry); the graphics
+follow. Display example copies 4-plane data in units of 16 pixels (`move.l,move.l` per word
+column), end-of-line offset `160 - 8*words`. Simple format, a candidate for a "sprite bank"
+resource in the .DMO (hypothesis).
+
+### Terdiman JAPTRO `KEOPS/BIG_SPRT.S`, `BIG2SPRT.S` (sprites) and `KEOPS2.S` (3367 l.)
+
+- `BIG_SPRT.S`: a full-screen sized "big sprite" moved in 8 pre-shifted copies (`DÉCALE_BIG_SPRITE`
+  called twice per copy); display code **generated at start**: 20 columns x 200 lines of
+  `move.l d16(a0),d16(a1)` (opcode `$2368`) followed by `rts` — a pure code-generated blitter of one
+  bit plane pair, 2 screens (`SCREEN1/2` aligned by `CLR.B D0`).
+- `KEOPS2.S`: constants `_15_KHZ = 38`, `_7_5_KHZ = 38*2`, `_5_KHZ = 100` (Timer data values for a
+  digital sample replay at those rates), 3D with `NB_PASSES = 50`, `NB_SEG = 7`, points tables
+  `X1..Y15` (offsets of `.W` coordinates) — rasters + sprites + 3D + tunnel/zoom/plasma.
+- Related loaders: `JAPTRO/LOADER_GOKU/LOAD*.S` ("Loader principal - Japtro", to be saved by
+  Genst as `JAPLOAD.BLC`) and `LOST0/LOAD_D4.S` — track-load + depack loaders; to read when the
+  trackloader of Demomaker is revisited.
+- `BLOOD/MISC3/OBJ_FULL.S` & `ROTO_WAVE/SMALLCUB.S`: "Cheater V4/V5 = 513.6 lines per VBL!" =
+  a polygon/line filler rated in lines per frame (fullscreen 3D), `AFF_BMP3.S` = full colour STE
+  BMP viewer ("for the STF it is trivial").
