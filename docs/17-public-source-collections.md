@@ -232,3 +232,38 @@ Grz, 21/5/04". It is the same engine as the `PLAYER.ASM` ST half in NoExtra `sou
   dedicated "STF soundtrack" part type with simple effects (scrollers, pictures, fades), a
   frequency choice (6-16 kHz) and a CPU warning in the editor. To be checked in Hatari (the YM
   DAC is faithfully emulated by Hatari only with its YM-voice-mixing option).
+
+### Mcoder `demos/FULLSCR/NEW15.S` (2877 lines, "version 1.0 15/12/89", STF fullscreen + digit)
+
+Fullscreen (overscan 4 sides) demo, 440x276 usable area, generated code, digitised sound played
+through the YM at the same time. What is reusable as a method (not copied):
+
+- **Line budget**: the beam needs 512 cycles per line; 313 lines per frame at 50 Hz. Overscan
+  plan used: lines 1-199 `BORD1`, line 200 `BORD2`, lines 201-270 `BORD1`, 271-299 nothing,
+  line 300 `BORD2`, 301-313 `BORD1` (`BORD2` = the variant needed on the lines where the
+  video address crosses a 64-byte/256-line boundary effect; exact macros are in the file).
+  Constant registers during the frame: `A0=$FF8260` (shifter res), `A1=$FF820A` (sync), `A7`=
+  digit pointer, `D0=0`, `D1=2` (50 Hz/res values written by `MOVE.B D0/D1,(A0)/(A1)`).
+- **`WAIT n,Dreg` macro**: a cycle-exact delay of `n` cycles chosen among 3 loop shapes
+  (`DBRA`; `NOP+DBRA`; `NOP NOP DBRA`) plus `NOP` padding, picking the shape with the smallest
+  remainder. Useful to rebuild in any Demomaker timing code.
+- **`SYNCHRO` macro** (shifter synchronisation at start-up): two dummy `TST.B $FFFC00` (22 cycles
+  of a known phase), wait until `$FF8209` (low byte of the video counter) becomes non-zero, then a
+  `DBNE` loop sampling it to find the line start; finally `NOT D0 / LSR D0,D0` (D0 = counter)
+  shifts the phase so the code lands on the same cycle (table in the source: counter 8 -> 120
+  cycles... 56 -> 24). To be repeated after each 60 Hz switch; the `1000`-iteration `DBRA`
+  wait lets the shifter settle. Known limitation of this 1989 code: "may not work on old shifters".
+- **Digital sound under overscan**: a 10 kHz sample is resampled to 15 kHz at start-up
+  (`rallonge`: Bresenham accumulator 10/15 with linear interpolation of the missing sample),
+  each sample is pre-multiplied by 6 (3 YM channels x 2 bytes) and expanded into a table
+  `NEWDIG` of (register number, volume) byte pairs, 8,9,10 repeating; the main loop then
+  outputs one sample **per scanline** (~15.6 kHz) through `MOVEP`/`MOVE.L` to `$FF8800`
+  (`A7` pointer). Same idea as the WizzCat player (YM volume DAC), here without any interrupt.
+- **Code generation**: version history shows the move from hand code to generated code
+  ("3.0: all redone by code generation, worked the same day", "3.2: register optimisation column
+  by column"). Macro `COLSTAR` + `nbstarsin/NOSTAR/intstar` = star field in the borders,
+  `TRILOC` = vertical sort of the lines for code optimisation, `INSERT/GETMAX` = frequency
+  count used to choose which values stay in registers (same two-pass idea as `ARTICLE3.TXT`).
+- Not usable by Demomaker as is: fullscreen needs exact cycle timing per machine (STF/STE shifter
+  and MegaSTE cache/8 MHz differences, docs/16), and Demomaker's multipart kernel keeps the
+  VBL/Timer B world. Candidate only for a future dedicated "overscan" part.
