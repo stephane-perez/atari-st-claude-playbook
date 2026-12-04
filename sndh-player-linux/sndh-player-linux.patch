@@ -431,3 +431,66 @@ index b97a388..18161cc 100644
  		cui_muted(ui, "Safari: disable 'Open safe files after downloading' to keep the archive zipped.");
  #endif
  		return;
+diff --git a/src/main.cpp b/src/main.cpp
+index 0cfa105..e28150a 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -223,15 +223,55 @@ int main(int argc, char** argv)
+     const std::string startupFile = StartupFileArgument(argc, argv);
+     glfwSetErrorCallback(GlfwErrorCallback);
+     if (!glfwInit()) return 1;
++    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
++    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
++    GLFWwindow* window = nullptr;
++    const char* title = "SNDH & YM Archive Player v" SNDH_ARCHIVE_PLAYER_VERSION;
++#ifdef __linux__
++    // Linux: drivers differ a lot. Try OpenGL 3.3 core, then a driver-chosen
++    // (compatibility) context, then OpenGL ES 3.0 through EGL.
++    for (int attempt = 0; attempt < 3 && !window; ++attempt)
++    {
++        glfwDefaultWindowHints();
++        glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
++        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
++        if (attempt == 0)
++        {
++            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
++            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
++            glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
++        }
++        else if (attempt == 2)
++        {
++            glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_ES_API);
++            glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
++            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
++            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
++        }
++        window = glfwCreateWindow(1060, 900, title, nullptr, nullptr);
++        if (window)
++        {
++            // the driver may hand back an older context than the renderer needs (3.3 / ES 3.0)
++            const int major = glfwGetWindowAttrib(window, GLFW_CONTEXT_VERSION_MAJOR);
++            const int minor = glfwGetWindowAttrib(window, GLFW_CONTEXT_VERSION_MINOR);
++            const bool es = glfwGetWindowAttrib(window, GLFW_CLIENT_API) == GLFW_OPENGL_ES_API;
++            if (!(es ? major >= 3 : (major > 3 || (major == 3 && minor >= 3))))
++            {
++                fprintf(stderr, "Context %d.%d%s too old, trying next fallback\n", major, minor, es ? " ES" : "");
++                glfwDestroyWindow(window);
++                window = nullptr;
++            }
++        }
++    }
++#else
+     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+ #ifdef __APPLE__
+     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+ #endif
+-    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+-    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+-    GLFWwindow* window = glfwCreateWindow(1060, 900, "SNDH & YM Archive Player v" SNDH_ARCHIVE_PLAYER_VERSION, nullptr, nullptr);
++    window = glfwCreateWindow(1060, 900, title, nullptr, nullptr);
++#endif
+     if (!window)
+     {
+         glfwTerminate();
