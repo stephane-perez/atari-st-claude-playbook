@@ -1,0 +1,433 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6f3dd8b..4145a4c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -9,8 +9,8 @@ if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
+         Debug Release RelWithDebInfo MinSizeRel)
+ endif()
+ 
+-if(NOT WIN32 AND NOT APPLE)
+-    message(FATAL_ERROR "Only Windows and macOS builds are supported.")
++if(NOT WIN32 AND NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
++    message(FATAL_ERROR "Only Windows, macOS and Linux builds are supported.")
+ endif()
+ 
+ # Compile the checked-out sources directly. No dependency downloads or Git commands.
+@@ -59,6 +59,23 @@ elseif(APPLE)
+     set_source_files_properties(${GLFW_SOURCES} PROPERTIES
+         COMPILE_DEFINITIONS "_GLFW_COCOA"
+     )
++else()
++    # Linux: GLFW X11 backend (also works on Wayland desktops through XWayland)
++    list(APPEND GLFW_SOURCES
++        src/extern/glfw/src/posix_module.c
++        src/extern/glfw/src/posix_poll.c
++        src/extern/glfw/src/posix_thread.c
++        src/extern/glfw/src/posix_time.c
++        src/extern/glfw/src/linux_joystick.c
++        src/extern/glfw/src/xkb_unicode.c
++        src/extern/glfw/src/x11_init.c
++        src/extern/glfw/src/x11_monitor.c
++        src/extern/glfw/src/x11_window.c
++        src/extern/glfw/src/glx_context.c
++    )
++    set_source_files_properties(${GLFW_SOURCES} PROPERTIES
++        COMPILE_DEFINITIONS "_GLFW_X11;_DEFAULT_SOURCE"
++    )
+ endif()
+ 
+ add_executable(SndhArchivePlayer
+@@ -127,6 +144,16 @@ elseif(APPLE)
+         "-framework Cocoa" "-framework IOKit"
+         "-framework CoreFoundation" "-framework OpenGL" "-framework AudioToolbox"
+     )
++else()
++    find_package(ALSA REQUIRED)
++    find_package(Threads REQUIRED)
++    target_include_directories(SndhArchivePlayer PRIVATE ${ALSA_INCLUDE_DIRS})
++    target_link_libraries(SndhArchivePlayer PRIVATE ${ALSA_LIBRARIES} Threads::Threads ${CMAKE_DL_LIBS} m)
++    # the About box loads app-about.png from next to the executable
++    add_custom_command(TARGET SndhArchivePlayer POST_BUILD
++        COMMAND ${CMAKE_COMMAND} -E copy_if_different
++            ${CMAKE_CURRENT_SOURCE_DIR}/src/resources/app-about.png
++            $<TARGET_FILE_DIR:SndhArchivePlayer>/app-about.png)
+ endif()
+ 
+ if(MSVC)
+diff --git a/src/AppData.cpp b/src/AppData.cpp
+index 27b8e35..4f4384d 100644
+--- a/src/AppData.cpp
++++ b/src/AppData.cpp
+@@ -2,8 +2,15 @@
+ #include "AppData.h"
+ #ifdef _WIN32
+ #include <windows.h>
+-#else
++#elif defined(__APPLE__)
+ #include <CoreFoundation/CoreFoundation.h>
++#else
++#include <string>
++#include <vector>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <sys/stat.h>
+ #endif
+ 
+ #ifdef _WIN32
+@@ -19,7 +26,7 @@ bool LoadAppData(const char* keyName,char* bufferOut, size_t size)
+ 	return (nc > 0);
+ }
+ 
+-#else
++#elif defined(__APPLE__)
+ 
+ static CFStringRef PreferencesDomain()
+ {
+@@ -69,4 +76,79 @@ bool LoadAppData(const char* keyName,char* buffer, size_t bufferSize)
+ 
+     return success;
+ }
++#else	// Linux: simple "key=value" file in $XDG_CONFIG_HOME/sndh-archive-player/settings.ini
++
++static std::string SettingsDir()
++{
++	const char* xdg = getenv("XDG_CONFIG_HOME");
++	const char* home = getenv("HOME");
++	std::string base;
++	if (xdg && *xdg) base = xdg;
++	else if (home && *home) base = std::string(home) + "/.config";
++	else return std::string();
++	return base + "/sndh-archive-player";
++}
++
++static std::vector<std::string> ReadLines(const std::string& path)
++{
++	std::vector<std::string> lines;
++	FILE* f = fopen(path.c_str(), "r");
++	if (!f) return lines;
++	std::string cur;
++	int c;
++	while ((c = fgetc(f)) != EOF)
++	{
++		if (c == '\n') { lines.push_back(cur); cur.clear(); }
++		else cur.push_back(char(c));
++	}
++	if (!cur.empty()) lines.push_back(cur);
++	fclose(f);
++	return lines;
++}
++
++static bool LineHasKey(const std::string& line, const std::string& key)
++{
++	return line.size() > key.size() && line.compare(0, key.size(), key) == 0 && line[key.size()] == '=';
++}
++
++bool SaveAppData(const char* keyName, const char* utf8Path)
++{
++	if (!keyName || !utf8Path) return false;
++	const std::string dir = SettingsDir();
++	if (dir.empty()) return false;
++	mkdir((dir.substr(0, dir.rfind('/'))).c_str(), 0755);
++	mkdir(dir.c_str(), 0755);
++	const std::string path = dir + "/settings.ini";
++	std::vector<std::string> lines = ReadLines(path);
++	const std::string entry = std::string(keyName) + "=" + utf8Path;
++	bool found = false;
++	for (std::string& l : lines)
++		if (LineHasKey(l, keyName)) { l = entry; found = true; }
++	if (!found) lines.push_back(entry);
++	FILE* f = fopen(path.c_str(), "w");
++	if (!f) return false;
++	for (const std::string& l : lines)
++		fprintf(f, "%s\n", l.c_str());
++	fclose(f);
++	return true;
++}
++
++bool LoadAppData(const char* keyName, char* buffer, size_t bufferSize)
++{
++	if (!buffer || bufferSize == 0) return false;
++	buffer[0] = '\0';
++	const std::string dir = SettingsDir();
++	if (dir.empty()) return false;
++	for (const std::string& l : ReadLines(dir + "/settings.ini"))
++	{
++		if (LineHasKey(l, keyName))
++		{
++			const std::string value = l.substr(strlen(keyName) + 1);
++			if (value.empty() || value.size() >= bufferSize) return false;
++			memcpy(buffer, value.c_str(), value.size() + 1);
++			return true;
++		}
++	}
++	return false;
++}
+ #endif
+diff --git a/src/AppIcon.cpp b/src/AppIcon.cpp
+index a5be43e..367ca38 100644
+--- a/src/AppIcon.cpp
++++ b/src/AppIcon.cpp
+@@ -2,9 +2,13 @@
+ #ifdef _WIN32
+ #include <windows.h>
+ #include <limits.h>
+-#else
++#elif defined(__APPLE__)
+ #include <CoreFoundation/CoreFoundation.h>
+ #include <vector>
++#else
++#include <string>
++#include <unistd.h>
++#include <limits.h>
+ #endif
+ 
+ cui_texture LoadAboutIcon(cui_ctx* ui)
+@@ -18,7 +22,7 @@ cui_texture LoadAboutIcon(cui_ctx* ui)
+ 	const void* data = loaded ? LockResource(loaded) : nullptr;
+ 	if (!data || !size || size > INT_MAX) return 0;
+ 	return cui_image_load_memory(ui, data, int(size), nullptr, nullptr);
+-#else
++#elif defined(__APPLE__)
+ 	CFBundleRef bundle = CFBundleGetMainBundle();
+ 	CFURLRef url = bundle ? CFBundleCopyResourceURL(bundle, CFSTR("app-about"), CFSTR("png"), nullptr) : nullptr;
+ 	if (!url) return 0;
+@@ -29,5 +33,18 @@ cui_texture LoadAboutIcon(cui_ctx* ui)
+ 	const bool valid = CFStringGetCString(path, utf8.data(), utf8.size(), kCFStringEncodingUTF8);
+ 	CFRelease(path);
+ 	return valid ? cui_image_load(ui, utf8.data(), nullptr, nullptr) : 0;
++#else
++	// Linux: app-about.png is installed next to the executable (or in ../share/sndh-archive-player/)
++	char exe[PATH_MAX];
++	const ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
++	if (n <= 0) return 0;
++	exe[n] = 0;
++	std::string dir(exe);
++	dir.erase(dir.rfind('/'));
++	const std::string candidates[] = { dir + "/app-about.png", dir + "/../share/sndh-archive-player/app-about.png" };
++	for (const std::string& c : candidates)
++		if (access(c.c_str(), R_OK) == 0)
++			return cui_image_load(ui, c.c_str(), nullptr, nullptr);
++	return 0;
+ #endif
+ }
+diff --git a/src/AudioStream.cpp b/src/AudioStream.cpp
+index 7558696..9db7d26 100644
+--- a/src/AudioStream.cpp
++++ b/src/AudioStream.cpp
+@@ -136,7 +136,7 @@ bool AudioStream::SetPause(bool pause)
+ 	return true;
+ }
+ 
+-#else		// _WIN32
++#elif defined(__APPLE__)
+ 
+ bool AudioStream::InternalRenderCallback(AudioUnitRenderActionFlags* actionFlags, UInt32 requestedFrames, AudioBufferList* ioData)
+ {
+@@ -315,4 +315,140 @@ bool AudioStream::SetPause(bool pause)
+ 		AudioOutputUnitStart(m_audioUnit);
+ 	return true;
+ }
++#else	// Linux: ALSA playback, fed by a small thread
++
++#include <unistd.h>
++
++uint32_t AudioStream::HeardPositionLocked()
++{
++	snd_pcm_sframes_t delay = 0;
++	if (!m_pcm || snd_pcm_delay(m_pcm, &delay) < 0 || delay < 0)
++		delay = 0;
++	const size_t heard = (m_writePos > size_t(delay)) ? (m_writePos - size_t(delay)) : 0;
++	return uint32_t(std::min(heard, size_t(m_pcmSampleCount)));
++}
++
++void AudioStream::AlsaThread()
++{
++	while (!m_quit.load())
++	{
++		{
++			std::lock_guard<std::mutex> lock(m_mutex);
++			if (m_pcm && !m_paused)
++			{
++				if (m_writePos < m_pcmSampleCount)
++				{
++					snd_pcm_sframes_t avail = snd_pcm_avail_update(m_pcm);
++					if (avail < 0)
++					{
++						snd_pcm_recover(m_pcm, int(avail), 1);
++						avail = 0;
++					}
++					const size_t todo = std::min(size_t(avail), size_t(m_pcmSampleCount) - m_writePos);
++					if (todo > 0)
++					{
++						snd_pcm_sframes_t w = snd_pcm_writei(m_pcm, m_pcmBuffer + m_writePos, todo);
++						if (w < 0)
++							snd_pcm_recover(m_pcm, int(w), 1);
++						else
++							m_writePos += size_t(w);
++					}
++				}
++				else if (HeardPositionLocked() >= m_pcmSampleCount)
++				{
++					m_endReached.store(true);
++				}
++			}
++		}
++		usleep(5000);
++	}
++}
++
++bool AudioStream::Start(const int16_t* pcmBuffer, uint32_t sampleCount, uint32_t replayRate)
++{
++	assert(nullptr == m_pcmBuffer);
++	if (m_pcmBuffer)
++		return false;
++
++	if (snd_pcm_open(&m_pcm, "default", SND_PCM_STREAM_PLAYBACK, 0) < 0)
++	{
++		m_pcm = nullptr;
++		return false;
++	}
++	// mono, 16bit, 150ms latency, ALSA plugin layer resamples/upmixes if the device needs it
++	if (snd_pcm_set_params(m_pcm, SND_PCM_FORMAT_S16_LE, SND_PCM_ACCESS_RW_INTERLEAVED, 1, replayRate, 1, 150000) < 0)
++	{
++		snd_pcm_close(m_pcm);
++		m_pcm = nullptr;
++		return false;
++	}
++
++	m_pcmBuffer = pcmBuffer;
++	m_pcmSampleCount = sampleCount;
++	m_writePos = 0;
++	m_paused = false;
++	m_quit = false;
++	m_endReached = false;
++	m_thread = std::thread(&AudioStream::AlsaThread, this);
++	return true;
++}
++
++bool AudioStream::Stop()
++{
++	if (m_pcmBuffer)
++	{
++		m_quit.store(true);
++		if (m_thread.joinable())
++			m_thread.join();
++		{
++			std::lock_guard<std::mutex> lock(m_mutex);
++			snd_pcm_drop(m_pcm);
++			snd_pcm_close(m_pcm);
++			m_pcm = nullptr;
++		}
++		m_pcmBuffer = nullptr;
++		m_endReached.store(false);
++	}
++	return true;
++}
++
++uint32_t AudioStream::GetSpeakerPositionSample() const
++{
++	if (nullptr == m_pcmBuffer)
++		return 0;
++	AudioStream* self = const_cast<AudioStream*>(this);
++	std::lock_guard<std::mutex> lock(self->m_mutex);
++	return self->m_paused ? uint32_t(self->m_writePos) : self->HeardPositionLocked();
++}
++
++bool AudioStream::SetPositionSample(uint32_t posSample)
++{
++	if (!m_pcmBuffer || posSample > m_pcmSampleCount)
++		return false;
++	std::lock_guard<std::mutex> lock(m_mutex);
++	snd_pcm_drop(m_pcm);		// flush what is already queued
++	snd_pcm_prepare(m_pcm);
++	m_writePos = posSample;
++	m_endReached.store(false);
++	return true;
++}
++
++bool AudioStream::SetPause(bool pause)
++{
++	if (!m_pcmBuffer)
++		return false;
++	std::lock_guard<std::mutex> lock(m_mutex);
++	if (pause && !m_paused)
++	{
++		// rewind to what the speaker actually played, then flush the device queue
++		const uint32_t heard = HeardPositionLocked();
++		snd_pcm_drop(m_pcm);
++		snd_pcm_prepare(m_pcm);
++		m_writePos = heard;
++		m_paused = true;
++	}
++	else if (!pause)
++		m_paused = false;
++	return true;
++}
+ #endif
+diff --git a/src/AudioStream.h b/src/AudioStream.h
+index 6b5ef2a..afb8af1 100644
+--- a/src/AudioStream.h
++++ b/src/AudioStream.h
+@@ -12,11 +12,17 @@
+ #ifdef _WIN32
+ #include <windows.h>
+ #include <mmsystem.h>
+-#else
++#elif defined(__APPLE__)
+ #include <AudioToolbox/AudioToolbox.h>
+ #include <algorithm>
+ #include <cstdint>
+ #include <cstring>
++#else	// Linux (ALSA)
++#include <alsa/asoundlib.h>
++#include <algorithm>
++#include <cstring>
++#include <mutex>
++#include <thread>
+ #endif
+ 
+ class	AudioStream
+@@ -34,7 +40,7 @@ public:
+ 
+ 	#ifdef _WIN32
+ 	void WaveOutDoneCallback();
+-	#else
++	#elif defined(__APPLE__)
+ 	bool InternalRenderCallback(AudioUnitRenderActionFlags* actionFlags, UInt32 requestedFrames, AudioBufferList* ioData);
+ 	#endif
+ 
+@@ -48,10 +54,19 @@ private:
+ 	WAVEHDR		m_waveHeader;
+ 	uint32_t m_playOffsetSample = 0;
+ 	std::atomic<bool> m_seeking = false;
+-#else
++#elif defined(__APPLE__)
+ 	static OSStatus RenderCallback(void* refCon, AudioUnitRenderActionFlags* actionFlags, const AudioTimeStamp* timeStamp, UInt32 busNumber, UInt32 requestedFrames, AudioBufferList* ioData);
+ 	std::atomic<size_t> m_writePos = 0;
+ 	AudioUnit m_audioUnit;
++#else
++	void AlsaThread();
++	uint32_t HeardPositionLocked();	// m_mutex must be held
++	snd_pcm_t*			m_pcm = nullptr;
++	std::thread			m_thread;
++	std::mutex			m_mutex;
++	std::atomic<bool>	m_quit = false;
++	bool				m_paused = false;
++	size_t				m_writePos = 0;		// next sample to submit to ALSA (protected by m_mutex)
+ #endif
+ 
+ };
+diff --git a/src/SndhArchive.cpp b/src/SndhArchive.cpp
+index b97a388..18161cc 100644
+--- a/src/SndhArchive.cpp
++++ b/src/SndhArchive.cpp
+@@ -260,7 +260,7 @@ void SndhArchive::DrawGui(cui_ctx* ui, SndhArchivePlayer& player)
+ 		cui_secondary(ui, "Drop a ZIP archive containing SNDH and YM files anywhere in this window.");
+ 		if (Ui::Button(ui, "Get the SNDH archive", false, CUI_ICON_DOWNLOAD))
+ 			OsOpenInShell("https://sndh.atari.org/download.php");
+-#ifndef _WIN32
++#ifdef __APPLE__
+ 		cui_muted(ui, "Safari: disable 'Open safe files after downloading' to keep the archive zipped.");
+ #endif
+ 		return;

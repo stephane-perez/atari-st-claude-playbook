@@ -1,0 +1,12 @@
+SNDH & YM Archive Player v1.26 - portage Linux x86_64 (non officiel)
+Source amont : https://github.com/arnaud-carre/sndh-player (licence MIT, A. Carre)
+
+Binaire : SndhArchivePlayer (+ app-about.png a cote). Dependances : libasound2, X11/OpenGL 3.3.
+  ./SndhArchivePlayer [fichier.sndh|.ym|archive.zip]
+Recompiler : sh build.sh   (clone le depot officiel, applique sndh-player-linux.patch)
+Reglages : ~/.config/sndh-archive-player/settings.ini
+
+Verifie : compilation, lancement sous Xvfb (Mesa logiciel), lecture d'un SNDH de test,
+echantillons audio ecrits vers ALSA (sortie fichier).
+NON verifie : sortie sur une vraie carte son (minuterie/position, pause, seek), Wayland natif,
+glisser-deposer, ouverture d'un gros ZIP, Linux Mint reel.
