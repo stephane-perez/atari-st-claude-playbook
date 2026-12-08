@@ -37,6 +37,7 @@ heuristic, not a verified reading; open the file before relying on one.
 | Sprites (generated code, 16-pixel columns, restore-free) | Terdiman `C_O_G/SPRITES0..2` (`SPR.S`, `SPR_BLYZ.S`, `NEWTEK.S` = "last sprite routines in generated code") | candidate for a sprite effect. |
 | Rasters, "distorters" | Terdiman `C_O_G/RASTERS` (`DIST1-4.S`), `RISING/FALL` (tunnel `TUNNELF5.S`), `Mcoder/10-20-2007/NEOCHROM.TXT` (rasters documentation) | |
 | Full-screen / overscan | `Mcoder/demos/FULLSCR`, `Mcoder/12-05-2007/TB2/DISK1/MAIN/MAIN3/4.S`, Terdiman `C_O_G/JOURNEY` (`FULLHARD.S` = variable-length fullscreen + hardware scroller), `noextra/examples` | |
+| Non-blocking floppy loader, STE 4-bit fades, blitter effects (plasma, shade bobs, XOR fill), YM oscilloscope, zoomer, blitter MOD replay (BLITSnd) | `github.com/jhubrt/demOS` (Metal Ages / Cybernetics, MIT) | `docs/18-catalog/demos.md`. |
 | Packers / depackers | `Mcoder/10-19-2007/PACKERS` (Atomik, Automation, Fire, Ice, Gollum, Pompey, Jek, Bytekill, Minipak + 7 `SOURCES*` folders), `Mcoder/M_PACKER.1_9`, `Mcoder/demos/FULLSCR/PACK14.S`, `LINE/..` ; `noextra/examples/example.LZ7` | candidates to pack the parts of a trackloader demo. |
 | Floppy controller (WD1772) trackloading | `DNT Crew/PROGRAM.FDC` (`DNT5_FDC.S`, `WD_1772.S`, `EXEMPLE.S`) | to replace XBIOS `Floprd` (speed, compatibility). Remember Leonard's wait rule (`docs/17`, section 5). |
 | Boot sectors | `DNT Crew/BOOTSECT`, `BOOT_CDE` (`3D_BOOT`, `DRAWBOOT`, `FULLBOOT`, `HARDBOOT`, `BOOT_V36.S`) | tiny effects in a boot sector. |
