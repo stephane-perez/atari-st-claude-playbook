@@ -88,6 +88,9 @@ sh scripts/smoke-test.sh                # proves the chain: vasm -> Hatari -> TO
 
 - **Demo that must run on every Atari / restore the machine cleanly**: `docs/17-every-atari.md` before writing the
   init and exit code; `docs/18` to find a routine in the public collections.
+- **Demo or game effect** (c2p, texture mapping, 3D, blending, blitter sprites, sample replay on the YM):
+  read `docs/20` (Ray / .tSCc. techniques) and `docs/16` (blitter) before writing it, then measure
+  (rule 7); `docs/19` lists the other references (Perihelion appendices: registers, IKBD, cycles).
 - **Any run longer than ~20 s, or repeated** (init that takes a long time, WAV recording, bug hunt): do not wait in
   real time. Use fast forward (`--fast-forward yes`, AltGr + X) and a **saved state** taken once
   at the interesting moment, then start every trial from it (docs/04 "Saved machine state").
@@ -149,3 +152,4 @@ Full catalogue: `docs/06-pitfalls.md`.
 | `docs/17-every-atari.md` | Making an ST demo run on every Atari (Leonard's rules: cookie `_MCH`, video, caches, 8 MHz Mega STE, Timer A music, Falcon/CT60), full save / restore of the system (INITHARD, CORE.S) |
 | `docs/18-public-source-collections.md` | Public source collections (DNT Crew, Mcoder, Pierre Terdiman, NoExtra framework): where to find a save/restore, an STF ProTracker replay, scrollers, sprites, packers, FDC code; per-file catalogues in `docs/18-catalog/` |
 | `docs/19-m68k-references.md` | Indexed outside references: Perihelion 68000 tutorials (+ register/IKBD/cycle appendices), 68000 peephole optimisations, Alive STE coding notes, ST bitplanes explained; access from a session, errors found |
+| `docs/20-ray-tscc-coding-docs.md` | Ray / .tSCc. docs summarised: blitter set-up, loop unrolling and generated code, c2p (movep, tables, delta, nibble), avoiding c2p, interlacing, texture mappers, 3D pipeline (edges, portals, radix sort, clipping), 8 bpp blending, fixed point, YM sample replay |
