@@ -173,8 +173,30 @@ repository, `documentation/ray-tscc-code/` (no licence: not copied here). What e
 | `da_table.zip` | yes | `da_table.s`: the YM volume table Ray recommends for the sample replay above (YM register pokes per 8-bit value) |
 | `lz77_v13.zip` | yes | LZ77 / LZSS packer v1.3 (2004–2005, final): `lz77.c` (PC tool, `lz77 p in out` / `lz77 x in out`), `lz77.ttp` (Atari), depackers `lz77_000.s` / `lz77_030.s` (`d_lz77`, a0 = packed data, a1 = destination; about 35 lines). Format: original length (long), then groups of one flag byte + 8 items, each a literal byte or a 2-byte reference (12-bit offset, 4-bit length − 2) into a 4 KB window. The 68000 depacker is the **same routine** as stsys's `sys/lz77_000.s` (label and syntax differences only) and the one AGT wraps for C (`3rdparty/m68k/lz77.s`, `docs/10`). |
 | `lz78_v10.zip` | yes | LZ78 packer v1.0 (March 2006): better ratio than LZ77, slower depacking; depackers `lz78_000.s` / `lz78_030.s` (`d_lz78`, about 160 bytes, size-optimised, needs a `decodeStack` buffer), packed data on an even address on a 68000; `lz78.c` written for Pure C / GNU C. |
-| `tgaview.zip` | not kept | 24-bit TGA viewer in interlaced 12-bit mode (4096 colours on a plain ST, 20 Hz flicker); `code.htm` lists ST(E), Mega ST(E) and TT, **not** the Falcon |
+| `tgaview.zip` | yes | 24-bit TGA viewer (2002, Devpac source + `.ttp` + two sample pictures): see "TGA viewer" below |
 | `bgouraud.zip` | no (set aside) | Falcon blitter gouraud / transparent gouraud triangles, CPU vs blitter switch |
+
+**TGA viewer** (`tgaview.s` + `inc/tga.s`, `inc/c2p.s`, `inc/atari.s`; read only, not assembled):
+
+- Shows an uncompressed 24-bit TGA up to 320 × 480 in **12-bit colour on any ST, STE, Mega ST(E)
+  or TT** (not the Falcon: not adapted, colours come out inverted in its ST mode).
+- Technique: **RGB time interlacing**. The loader converts each row three times (red, green and
+  blue bytes, each reduced to 4 bits) with a slow, table-free 16-pixel c2p into three 4-plane
+  screens; each screen has a 16-entry palette that is a pure ramp of its own channel. The VBL
+  handler cycles screen + palette R → G → B, and the program forces **60 Hz** (`$FFFF820A`
+  bit 1 = 0), so each full colour image comes back at 20 Hz: strong flicker, and each channel is
+  only lit one frame in three (dim picture).
+- **9-bit or 12-bit DAC detection** (useful on its own): set bit 3 of colour 0 (`$FFFF8240`), wait
+  one HBL (`stop #$2100`), clear it again and look at the bit's old value with `bclr`: it stays
+  set only on a 12-bit palette (STE, Mega STE, TT). On a 9-bit ST the viewer switches to ramps
+  "optimised for a 9-bit DAC" (still 12-bit in effect, less clean).
+- Vertical scrolling with the cursor keys: the screen base moves by 8 lines (8 × 160 = 1280 bytes,
+  a multiple of 256, the only steps an ST shifter allows; finer on STE would need `$FFFF820D`).
+- Memory: three 320 × 480 screens = 230 400 bytes + 256 for alignment (`Malloc`), works on 512 KB;
+  PRG header asks for TT-RAM / fastload. The register save / restore is "sloppy" by the author's
+  own words (palette, resolution, screen base, sync, VBL vector, keyclick only).
+- Compare with the "High colour interlacing" article above, which mixes **two** images in a
+  pixel pattern to cut the flicker; here three full channel images alternate.
 
 **LZ77 / LZ78 verified (2026-12-16)**, host and CPU emulation only (rule 2: not on a machine):
 
