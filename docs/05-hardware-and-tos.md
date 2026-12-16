@@ -33,6 +33,15 @@ ROMs are for you to supply (copyright) and to place in `tos/`.
 - Read the cookie jar in supervisor mode (pointer at `$5A0`).
 - To know whether you are on an STE: test for the presence of STE registers with a protected
   access (temporary bus-error handler) rather than a hard-coded address.
+- **9-bit or 12-bit palette (DAC)**, without cookie and without bus error (from Ray / .tSCc.'s
+  TGA viewer, `docs/20`; read in its source, not yet tested here). In supervisor mode:
+  `bset #3,$FFFF8240.w` (sets the extra low bit of colour 0's red nibble), wait one line
+  (`move.w #$2100,sr` + `stop #$2100`), then `bclr #3,$FFFF8240.w`: `bclr` tests the bit before
+  clearing it, so Z = 0 (bit still set) means a **12-bit palette** (STE, Mega STE, TT), Z = 1
+  means the 9-bit ST shifter dropped it. The register is restored by the `bclr`, but colour 0 is
+  changed for one line: do it with the screen black or before showing anything. It answers
+  "4096 colours available?", not "which machine" (use `_MCH` for that). Untested on Falcon (its
+  ST-compatible palette is 12-bit too, per the Alive notes in `docs/19`).
 
 ## Memory map and ROM
 
