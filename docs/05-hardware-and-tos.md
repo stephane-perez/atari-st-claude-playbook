@@ -33,15 +33,19 @@ ROMs are for you to supply (copyright) and to place in `tos/`.
 - Read the cookie jar in supervisor mode (pointer at `$5A0`).
 - To know whether you are on an STE: test for the presence of STE registers with a protected
   access (temporary bus-error handler) rather than a hard-coded address.
-- **9-bit or 12-bit palette (DAC)**, without cookie and without bus error (from Ray / .tSCc.'s
-  TGA viewer, `docs/20`; read in its source, not yet tested here). In supervisor mode:
-  `bset #3,$FFFF8240.w` (sets the extra low bit of colour 0's red nibble), wait one line
-  (`move.w #$2100,sr` + `stop #$2100`), then `bclr #3,$FFFF8240.w`: `bclr` tests the bit before
-  clearing it, so Z = 0 (bit still set) means a **12-bit palette** (STE, Mega STE, TT), Z = 1
-  means the 9-bit ST shifter dropped it. The register is restored by the `bclr`, but colour 0 is
-  changed for one line: do it with the screen black or before showing anything. It answers
-  "4096 colours available?", not "which machine" (use `_MCH` for that). Untested on Falcon (its
-  ST-compatible palette is 12-bit too, per the Alive notes in `docs/19`).
+- **9-bit or 12-bit palette (DAC): do not detect it by reading the palette back.** Ray /
+  .tSCc.'s TGA viewer (`docs/20`) sets bit 3 of `$FFFF8240` with `bset.b`, waits one HBL and tests
+  it with `bclr.b`. Tested in Hatari 2.4.1 (Dec 2026, test programs DACTEST 0.0.2 / DACDIAG 0.0.3):
+  - STE (TOS 1.62): every word written to `$FFFF8240` reads back exactly.
+  - **STF (TOS 1.04): the bits that do not exist on an ST (`$0888`) do not read as 0**; they vary
+    with the reading instruction, not with what was written (`$0000` written reads `$0888` with
+    `move.w (a2),(a4)+` and `$0808` with `move.w (a2),d1`; `$0FFF` reads `$07F7` / `$07FF`). The
+    real bits 0–2 of each component are correct. So the trick answered "12-bit" on the STF too.
+  - A **byte** write (`bset.b`/`bclr.b` on `$FFFF8240`) also changed the low byte: colour 0 read
+    `$0F0F` on STE after setting bit 3 of `$0FFF`, i.e. the written byte landed in both halves.
+  - On a real ST the unused bits are not driven either (hypothesis: they return bus residue as in
+    Hatari): not tested on hardware. Use the cookies instead: `_VDO` ≥ `$00010000` (STE shifter or
+    later) or `_MCH`; no cookie jar (TOS < 1.06) means an ST, 9-bit palette.
 
 ## Memory map and ROM
 
