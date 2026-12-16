@@ -35,12 +35,14 @@ ROMs are for you to supply (copyright) and to place in `tos/`.
   access (temporary bus-error handler) rather than a hard-coded address.
 - **9-bit or 12-bit palette (DAC): do not detect it by reading the palette back.** Ray /
   .tSCc.'s TGA viewer (`docs/20`) sets bit 3 of `$FFFF8240` with `bset.b`, waits one HBL and tests
-  it with `bclr.b`. Tested in Hatari 2.4.1 (Dec 2026, test programs DACTEST 0.0.2 / DACDIAG 0.0.3):
+  it with `bclr.b`. Tested in Hatari 2.4.1 (Dec 2026, test programs DACTEST 0.0.2–0.0.4 / DACDIAG 0.0.3–0.0.4, delivered to the owner for a real STF):
   - STE (TOS 1.62): every word written to `$FFFF8240` reads back exactly.
   - **STF (TOS 1.04): the bits that do not exist on an ST (`$0888`) do not read as 0**; they vary
     with the reading instruction, not with what was written (`$0000` written reads `$0888` with
     `move.w (a2),(a4)+` and `$0808` with `move.w (a2),d1`; `$0FFF` reads `$07F7` / `$07FF`). The
-    real bits 0–2 of each component are correct. So the trick answered "12-bit" on the STF too.
+    real bits 0–2 of each component are correct. So the trick answered "12-bit" on the STF too —
+    and the **same code rebuilt as 0.0.4** (only the version text changed, so the code moved)
+    answered "9-bit": the noise depends on where the code sits, the test is not deterministic.
   - A **byte** write (`bset.b`/`bclr.b` on `$FFFF8240`) also changed the low byte: colour 0 read
     `$0F0F` on STE after setting bit 3 of `$0FFF`, i.e. the written byte landed in both halves.
   - On a real ST the unused bits are not driven either (hypothesis: they return bus residue as in
