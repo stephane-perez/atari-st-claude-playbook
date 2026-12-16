@@ -167,13 +167,27 @@ repository, `documentation/ray-tscc-code/` (no licence: not copied here). What e
 | Archive (`files/…`) | Received | Content |
 |---|---|---|
 | `math68k.zip` | yes | `mth68000.s`, fixed-point math library v1.4 for Devpac (2002–2005): macros on data registers `fint`, `fabs`, `fmul`, `fdiv` (same addressing modes as `muls.w`/`divs.w`), `fsin`, `fcos`, `ftan`, `fatan`, `fetox` (2^x), `fsqrt`, mostly Padé approximations; `dcfix` / `fequ` macros declare constants in scientific notation (e.g. π as 8.8). The stsys 1.0 archive (`docs/14`) carries a slightly different copy of the same file. |
-| `math68k_madmac.zip` | no | same library for Madmac |
+| `math68k_madmac.zip` | not kept | same library for the Madmac assembler: no use with vasm |
 | `singen.zip` | yes | `singen32.s`: 32 bytes of 68000 code building a 1024-entry 16.16 sine table by a parabolic approximation (good enough for simple screens and size-limited intros); `singen28.s`: 28 bytes, the author says its table is buggy |
 | `pt_replay.zip` | yes | Lance's 50 kHz Protracker replay "converted to the STE by Lance, bugfixes and optimisations by ray//.tSCc." (2003–2005, v1.1): `pt3play.s` (switch `MACHINE` = STE or TT; on TT it allocates with `Mxalloc`; jump tables for pattern and effect commands; Microwire / LMC1992 volume tricks through `$FF8924`/`$FF8922`, mask first), `replay.s` (Lance's example calling it from a 50 Hz **Timer A** interrupt), `nomore.mod` (module by Tinker / Lineout). STE and TT only (no LMC1992 on the Falcon); about 30 % of the CPU on an STE according to Ray. |
 | `da_table.zip` | yes | `da_table.s`: the YM volume table Ray recommends for the sample replay above (YM register pokes per 8-bit value) |
-| `lz77_v13.zip`, `lz78_v10.zip` | no | LZ77 packer / very fast depacker v1.3 (format described in the archive), LZ78 v1.0 (better ratio, depacker optimised for size); Ray says both are free of LZW patents |
-| `tgaview.zip` | no | 24-bit TGA viewer in interlaced 12-bit mode (4096 colours on a plain ST, 20 Hz flicker), not Falcon |
+| `lz77_v13.zip` | yes | LZ77 / LZSS packer v1.3 (2004–2005, final): `lz77.c` (PC tool, `lz77 p in out` / `lz77 x in out`), `lz77.ttp` (Atari), depackers `lz77_000.s` / `lz77_030.s` (`d_lz77`, a0 = packed data, a1 = destination; about 35 lines). Format: original length (long), then groups of one flag byte + 8 items, each a literal byte or a 2-byte reference (12-bit offset, 4-bit length − 2) into a 4 KB window. The 68000 depacker is the **same routine** as stsys's `sys/lz77_000.s` (label and syntax differences only) and the one AGT wraps for C (`3rdparty/m68k/lz77.s`, `docs/10`). |
+| `lz78_v10.zip` | yes | LZ78 packer v1.0 (March 2006): better ratio than LZ77, slower depacking; depackers `lz78_000.s` / `lz78_030.s` (`d_lz78`, about 160 bytes, size-optimised, needs a `decodeStack` buffer), packed data on an even address on a 68000; `lz78.c` written for Pure C / GNU C. |
+| `tgaview.zip` | not kept | 24-bit TGA viewer in interlaced 12-bit mode (4096 colours on a plain ST, 20 Hz flicker); `code.htm` lists ST(E), Mega ST(E) and TT, **not** the Falcon |
 | `bgouraud.zip` | no (set aside) | Falcon blitter gouraud / transparent gouraud triangles, CPU vs blitter switch |
+
+**LZ77 / LZ78 verified (2026-12-16)**, host and CPU emulation only (rule 2: not on a machine):
+
+- `lz77.c` builds with GCC as is; `lz78.c` needs three changes on a 64-bit Linux host: drop
+  `#include <ext.h>`, provide `filelength()` (from `fstat`), and make the two bit buffers
+  `uint32_t` (declared `unsigned long`, they assume 32 bits: with 64-bit `long` the packer's output
+  is wrong and the PC depacker crashes).
+- Round trip with the PC tools on an 11 KB text and 32 KB of random bytes: identical. Text: LZ77
+  11 260 → 6 908 bytes, LZ78 → 6 655; random data grows (LZ77 +12 %, LZ78 +42 %).
+- The four depackers (`lz77_000`, `lz77_030`, `lz78_000`, `lz78_030`), assembled with vasm
+  (`-Fbin`, `section` lines removed) and run in Unicorn (68000 / 68030 models) on the PC-packed
+  files, give back the original bytes exactly. Instruction counts for the 11 KB text: LZ77 ≈ 45 600,
+  LZ78 ≈ 271 000 (about 6 × more, as Ray says: better ratio, slower).
 
 **Three Lance-derived Protracker players are now known** — they are not the same code:
 
