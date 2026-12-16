@@ -11,7 +11,7 @@ environment's allowlist; see `docs/01` for the network).
 | M68000 peephole optimisations | faster / shorter instruction sequences, multiply / divide by constants, with cycle counts | `gist.github.com` works |
 | Alive 6 "Some minor hints and notes on STE coding" | STE pitfalls: hardware scroll, 4096 colours, blitter, DMA sound, LMC1992, joypads, cookies, Mega STE / TT / Falcon compatibility | `alive.atari.org` works |
 | FX Robin, "4 bitplanes de l'Atari ST" | beginner explanation of interleaved bitplanes and the palette, in French, with a C program | `www.fxjavadevblog.fr` works |
-| Ray / .tSCc. "Programming the blitter" and its "docs" menu | blitter, and many other technical docs | **not readable here** (see below) |
+| Ray / .tSCc. "Programming the blitter" and its "docs" menu | blitter, unrolling, c2p, mapping, 3D, fixed point, YM sample replay | site not readable here; saved pages summarised in `docs/20` |
 
 ## Perihelion: "The Atari ST MC68000 Assembly Language Tutorials"
 
@@ -100,6 +100,7 @@ Errors and disagreements found while indexing (do not copy blindly):
   documents.
 - **Not readable from a cloud session**: the host is on the allowlist, but the site is served
   over plain HTTP only, and the session proxy carries HTTPS only (its HTTPS answers with a TLS
-  error). To use it: open it in a browser and attach the pages (or save them in the private
-  companion repository), or find an HTTPS mirror.
-- Until then, the blitter is covered by `docs/16` (the 2012 FAQ, which thanks Ray).
+  error).
+- The owner saved the pages (2026-12): kept in the private companion repository
+  (`documentation/ray-tscc-site.zip`) and **summarised in `docs/20`**. Missing from that save:
+  "blitter gouraud", "blitter fading" (Falcon) and the source-code downloads.
