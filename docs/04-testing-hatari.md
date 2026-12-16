@@ -383,3 +383,27 @@ real depth of a stack: the lowest modified byte. Two lessons:
 - Review dozens of screenshots at once: paste reduced copies into one grid image with Pillow.
 - Count frames rather than seconds: the VBL counter (`e VBL` / `b VBL = N`) is exact even
   in fast forward.
+
+### Fast edit-assemble-run loop and code-level debugger entry (from Gunstick's `autohatari`, GPLv3)
+
+Read in December 2026 (`docs/18-catalog/gunstick.md`); credit: Gunstick / ULM.
+- **Boot snapshot at the AUTO point**: start Hatari with the project folder as GEMDOS drive, wait until TOS reaches
+  `AUTO` (2.7 s on his machine), save a state, and restore that state for every run: the boot (several seconds) is skipped.
+  Combine with `inotifywait -e close_write SRC` -> `make` -> copy the `.tos` as `AUTO/NAME.prg` -> restart from the snapshot
+  (less than 1 s). On an assembler error show the vasm output and do **not** start the old binary. It complements `--memstate`
+  and the fifo described above (his script needs a desktop with `xdotool`, `zenity`, `inotify-tools`; not run here as a whole).
+- **Debugger entry from the program** - verified here with Hatari 2.4.1: start Hatari with **`--bios-intercept yes`** and call
+  XBIOS `Dbmsg` (function 11) with message number 5:
+  ```
+  DEBUGHERE: Macro
+        move.l  #0,-(sp)
+        move.w  #0,-(sp)     ; reserved
+        move.w  #5,-(sp)     ; message 5 = enter the debugger
+        move.w  #11,-(sp)    ; Dbmsg
+        trap    #14
+        add.l   #10,sp
+        EndM
+  ```
+  The emulator halts at the instruction after the `trap`, prints `Dbmsg: 0x0000, 0x0 -> HALT` and gives the debugger prompt on its
+  stdin (`m ADDR-ADDR`, `r`, `c` to continue). Without the option the call does nothing. It is a breakpoint you can leave in the
+  source ("assemble with `-DDEBUG`"), but **remove it from delivered binaries**.

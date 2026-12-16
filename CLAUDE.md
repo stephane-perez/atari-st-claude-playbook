@@ -34,6 +34,9 @@ Everything written here was met in real work; the pitfalls are not theoretical.
 10. **Do not name new projects in `docs/07`.** Case studies added from now on describe the
     game or program by its genre and technique only (e.g. "Platform game"), never by its
     title or the project's name. Existing entries are kept as they are.
+11. **Never write demo routines yourself** (effects, scrollers, fills, rasters, replayers, optimised loops): the owner
+    supplies the code from the community; Claude only integrates, adapts and measures it. If a routine is needed,
+    ask. Set by the owner on 3 December.
 
 ## Setup (≈ 5 minutes)
 
@@ -69,6 +72,7 @@ sh scripts/smoke-test.sh                # proves the chain: vasm -> Hatari -> TO
 | Identical source | `tools/m68k_mksrc.py` | raw image -> vasm source, checked byte for byte with `--check` (docs/03) |
 | Test without a screen | `tools/hatari_run.py` | Xvfb + xdotool, screenshots, keys, `--shortcut warmreset@SEC` (docs/04) |
 | Long or repeated runs | fifo `--cmd-fifo`: `hatari-option --fast-forward yes`; saved state `hatari-path memsave F` + `hatari-shortcut savemem`, restore with `--memstate F` | emulated time is unchanged, so measurements stay valid (docs/04) |
+| Hatari debugger entered from the code | `DEBUGHERE` macro = XBIOS `Dbmsg` 11 / msg 5, Hatari option `--bios-intercept yes` | docs/04 (verified; credit Gunstick/ULM) |
 | Simulate joysticks | `tools/hatari-joysticks.cfg` | all 6 joysticks on the keyboard, `--down`/`--up` (docs/04) |
 | Floppy image | `tools/mkst.py` | dependency-free FAT12 720/820 KB, reproducible |
 | GEMDOS calls, memory | `--extra "--trace gemdos"` | `Pexec`/`Mshrink`/`Malloc` in `<out>/hatari.log` (docs/04, docs/05) |
