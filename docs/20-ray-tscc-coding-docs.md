@@ -22,17 +22,11 @@ Before relying on one, measure it (rule 7) in Hatari at 8 MHz and on the real ma
 | Fixed point | 8.8 / 16.16 arithmetic, rounding, `swap`, `addx` split | all |
 | Sample replay via the YM2149 | 8-bit samples through the YM volume registers on Timer A | ST, STE; **not Falcon** |
 
-Pages listed in the site's menu but **not in the saved archive**: "blitter gouraud" and "blitter
-fading" (Falcon), and the "sourcecode" downloads (68000 fixed-point math library, 32-byte sine
-generator, TGA viewer, blitter example screen, LZ77 / LZ78 packers, Protracker replayer).
-Where they are referenced (base `http://s390174849.online.de/ray.tscc.de/`): all downloads sit on
-**one page, `code.htm`**, with anchors `#blitter`, `#lz77`, `#lz78`, `#pt_rply`, `#singen`,
-`#tgaview` (the math library is the top of the page); the menu of every saved page links there, as
-do the fixed-point article ("fixedpoint math unit") and the blitter article ("blitter
-example-screen"). The YM sample-replay article links the DA table it recommends directly:
-`files/da_table.zip`. The two missing Falcon articles are `gouraud.htm` and `blitfade.htm`.
-To get the files: save `code.htm` and the archives it links (plain HTTP, not reachable from a
-session) into the private companion repository.
+Pages listed in the site's menu but **not in the saved archive**: "blitter gouraud" (`gouraud.htm`)
+and "blitter fading" (`blitfade.htm`), both Falcon. The source downloads are on **one page,
+`code.htm`** (base `http://s390174849.online.de/ray.tscc.de/`, files under `files/`), reached from
+every page's menu and from the fixed-point and blitter articles; the YM article links
+`files/da_table.zip` directly. See "Sources" at the end of this page for what was received.
 
 ## Programming the blitter
 
@@ -163,6 +157,34 @@ Costs memory; awkward for triangle mappers (alignment), impossible for column-wi
   supervisor mode).
 - Does **not** work on the Falcon (no YM shadow registers); use DMA there. Based on AN Cool's TCB
   Tracker documentation (which also covers 4-channel mixing).
+
+## Sources (Ray's downloads)
+
+The owner saved `code.htm` and part of its archives (2026-12); they are in the private companion
+repository, `documentation/ray-tscc-code/` (no licence: not copied here). What each one is, from
+`code.htm` and a reading of the files (nothing assembled or run here):
+
+| Archive (`files/…`) | Received | Content |
+|---|---|---|
+| `math68k.zip` | yes | `mth68000.s`, fixed-point math library v1.4 for Devpac (2002–2005): macros on data registers `fint`, `fabs`, `fmul`, `fdiv` (same addressing modes as `muls.w`/`divs.w`), `fsin`, `fcos`, `ftan`, `fatan`, `fetox` (2^x), `fsqrt`, mostly Padé approximations; `dcfix` / `fequ` macros declare constants in scientific notation (e.g. π as 8.8). The stsys 1.0 archive (`docs/14`) carries a slightly different copy of the same file. |
+| `math68k_madmac.zip` | no | same library for Madmac |
+| `singen.zip` | yes | `singen32.s`: 32 bytes of 68000 code building a 1024-entry 16.16 sine table by a parabolic approximation (good enough for simple screens and size-limited intros); `singen28.s`: 28 bytes, the author says its table is buggy |
+| `pt_replay.zip` | yes | Lance's 50 kHz Protracker replay "converted to the STE by Lance, bugfixes and optimisations by ray//.tSCc." (2003–2005, v1.1): `pt3play.s` (switch `MACHINE` = STE or TT; on TT it allocates with `Mxalloc`; jump tables for pattern and effect commands; Microwire / LMC1992 volume tricks through `$FF8924`/`$FF8922`, mask first), `replay.s` (Lance's example calling it from a 50 Hz **Timer A** interrupt), `nomore.mod` (module by Tinker / Lineout). STE and TT only (no LMC1992 on the Falcon); about 30 % of the CPU on an STE according to Ray. |
+| `da_table.zip` | yes | `da_table.s`: the YM volume table Ray recommends for the sample replay above (YM register pokes per 8-bit value) |
+| `lz77_v13.zip`, `lz78_v10.zip` | no | LZ77 packer / very fast depacker v1.3 (format described in the archive), LZ78 v1.0 (better ratio, depacker optimised for size); Ray says both are free of LZW patents |
+| `tgaview.zip` | no | 24-bit TGA viewer in interlaced 12-bit mode (4096 colours on a plain ST, 20 Hz flicker), not Falcon |
+| `bgouraud.zip` | no (set aside) | Falcon blitter gouraud / transparent gouraud triangles, CPU vs blitter switch |
+
+**Three Lance-derived Protracker players are now known** — they are not the same code:
+
+| Player | Where | What it is |
+|---|---|---|
+| `pt_src50.s` | stsys 1.0 (`/opt/stsys10/sys/`, `docs/14`) | Lance's original 50 kHz replay ("Paula emulator v3", about 30 % CPU), about 2 000 lines |
+| `pt3play.s` | Ray's `pt_replay.zip` (private repository) | the same Lance code reworked by Ray (TT fix, jump tables, 030 addressing): about 1 100 of ~2 000 lines differ from stsys's copy after removing comments and spacing |
+| `hackl13.s` | Demomaker (`atari-dck2/engine/lance/`) | **"Hacking Lance" v13 by Paulo Simoes (2013)**, a later rewrite based on Lance's replay: 12.5 / 25 / 50 kHz, code generated at init into a 150–300 KB pool, driven from the VBL (no Timer A), about 8 200 lines |
+
+So Demomaker's player is not Ray's: Ray's version needs Timer A in its example and plays at 50 kHz
+only, which is why Demomaker keeps Hacking Lance (VBL-driven, frequency choice).
 
 ## Related pages here
 
