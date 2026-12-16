@@ -25,6 +25,14 @@ Before relying on one, measure it (rule 7) in Hatari at 8 MHz and on the real ma
 Pages listed in the site's menu but **not in the saved archive**: "blitter gouraud" and "blitter
 fading" (Falcon), and the "sourcecode" downloads (68000 fixed-point math library, 32-byte sine
 generator, TGA viewer, blitter example screen, LZ77 / LZ78 packers, Protracker replayer).
+Where they are referenced (base `http://s390174849.online.de/ray.tscc.de/`): all downloads sit on
+**one page, `code.htm`**, with anchors `#blitter`, `#lz77`, `#lz78`, `#pt_rply`, `#singen`,
+`#tgaview` (the math library is the top of the page); the menu of every saved page links there, as
+do the fixed-point article ("fixedpoint math unit") and the blitter article ("blitter
+example-screen"). The YM sample-replay article links the DA table it recommends directly:
+`files/da_table.zip`. The two missing Falcon articles are `gouraud.htm` and `blitfade.htm`.
+To get the files: save `code.htm` and the archives it links (plain HTTP, not reachable from a
+session) into the private companion repository.
 
 ## Programming the blitter
 
