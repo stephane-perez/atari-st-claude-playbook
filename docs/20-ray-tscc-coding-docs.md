@@ -186,10 +186,10 @@ repository, `documentation/ray-tscc-code/` (no licence: not copied here). What e
   handler cycles screen + palette R → G → B, and the program forces **60 Hz** (`$FFFF820A`
   bit 1 = 0), so each full colour image comes back at 20 Hz: strong flicker, and each channel is
   only lit one frame in three (dim picture).
-- **9-bit or 12-bit DAC detection** (useful on its own): set bit 3 of colour 0 (`$FFFF8240`), wait
-  one HBL (`stop #$2100`), clear it again and look at the bit's old value with `bclr`: it stays
-  set only on a 12-bit palette (STE, Mega STE, TT). On a 9-bit ST the viewer switches to ramps
-  "optimised for a 9-bit DAC" (still 12-bit in effect, less clean).
+- **9-bit or 12-bit DAC detection**: set bit 3 of colour 0 (`$FFFF8240`) with `bset.b`, wait one
+  HBL, test it with `bclr.b`; on a 9-bit ST the viewer then switches to ramps "optimised for a 9-bit
+  DAC". **Tested in Hatari 2.4.1: it answers 12-bit on an STF too** (the missing palette bits read
+  back noise there, and the byte write also changes the low byte): see `docs/05`; use the cookies.
 - Vertical scrolling with the cursor keys: the screen base moves by 8 lines (8 × 160 = 1280 bytes,
   a multiple of 256, the only steps an ST shifter allows; finer on STE would need `$FFFF820D`).
 - Memory: three 320 × 480 screens = 230 400 bytes + 256 for alignment (`Malloc`), works on 512 KB;
