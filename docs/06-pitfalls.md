@@ -96,7 +96,7 @@ Each entry: symptom → cause → remedy. Grouped by area.
 | Overscan intro fails on Mega STE | 16 MHz + cache | 8 MHz, cache off: `$FF8E21 = 0` |
 | Overscan on Falcon | not supported | do not target the Falcon |
 | Blitter pause: bit 7 reads 0 | shared mode | line counter `$FF8A38` |
-| "12-bit palette" found on an STF by setting then reading back a palette bit | on an ST the missing bits (`$0888`) of `$FF8240` read back noise, not 0 (Hatari 2.4.1, depends on the reading instruction); a byte write also hits both bytes | detect with the `_VDO` / `_MCH` cookies, never by palette read-back (docs/05) |
+| "12-bit palette" found on an STF by setting then reading back a palette bit; a fade computed from palette reads goes wrong on ST | on an ST the missing bits of `$FF8240` (`$F888`) read back noise, mostly ones, changing from run to run (real STF, TOS 1.00); a byte write also hits both bytes | detect with the `_VDO` / `_MCH` cookies; mask palette reads with `$0777` on an ST (docs/05) |
 | Raster colours change mid-line, a flickering line | an MFP handler (keyboard ACIA) running at mask 6 delays Timer B | `move.w #$2500,sr` first in the ACIA handler (AEI mode); measure with `HBL`/`LineCycles` |
 | Raster colours late on STE only | blitter burst during the raster interrupt | do not start the blitter 1–2 lines before Timer B; pause it in the raster handler |
 | First key lost after a long drawing | ACIA overrun by an IKBD packet | drain the ACIA until silence, skip packets by length |

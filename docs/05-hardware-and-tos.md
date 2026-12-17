@@ -35,19 +35,25 @@ ROMs are for you to supply (copyright) and to place in `tos/`.
   access (temporary bus-error handler) rather than a hard-coded address.
 - **9-bit or 12-bit palette (DAC): do not detect it by reading the palette back.** Ray /
   .tSCc.'s TGA viewer (`docs/20`) sets bit 3 of `$FFFF8240` with `bset.b`, waits one HBL and tests
-  it with `bclr.b`. Tested in Hatari 2.4.1 (Dec 2026, test programs DACTEST 0.0.2–0.0.4 / DACDIAG 0.0.3–0.0.4, delivered to the owner for a real STF):
-  - STE (TOS 1.62): every word written to `$FFFF8240` reads back exactly.
-  - **STF (TOS 1.04): the bits that do not exist on an ST (`$0888`) do not read as 0**; they vary
-    with the reading instruction, not with what was written (`$0000` written reads `$0888` with
-    `move.w (a2),(a4)+` and `$0808` with `move.w (a2),d1`; `$0FFF` reads `$07F7` / `$07FF`). The
-    real bits 0–2 of each component are correct. So the trick answered "12-bit" on the STF too —
-    and the **same code rebuilt as 0.0.4** (only the version text changed, so the code moved)
-    answered "9-bit": the noise depends on where the code sits, the test is not deterministic.
-  - A **byte** write (`bset.b`/`bclr.b` on `$FFFF8240`) also changed the low byte: colour 0 read
-    `$0F0F` on STE after setting bit 3 of `$0FFF`, i.e. the written byte landed in both halves.
-  - On a real ST the unused bits are not driven either (hypothesis: they return bus residue as in
-    Hatari): not tested on hardware. Use the cookies instead: `_VDO` ≥ `$00010000` (STE shifter or
-    later) or `_MCH`; no cookie jar (TOS < 1.06) means an ST, 9-bit palette.
+  it with `bclr.b`. **Verified wrong on a real STF** (owner's STF, 1 MB, TOS 1.00, Dec 2026; test
+  programs DACTEST / DACDIAG 0.0.4, each run 4 times, sometimes after moving them to another folder):
+  - DACTEST answered **"12-bit" in 4 runs out of 4** on that STF.
+  - The bits an ST does not have read back **noise, mostly ones**, and the noise changes from one run
+    to the next: written `$0000` read `$0000` in two runs and `$F088` / `$F880` in the two others;
+    written `$0777` read `$0FFF` or `$FFFF`. The noise covers **bits 12–15 too**, not only `$0888`.
+  - The real bits (`$0777`, 3 per component) always read back correctly.
+  - A **byte** write lands in both bytes: in run 3 colour 0 was `$0FFF`, `bset.b #3` on its high
+    byte left `$0F0F` (green lost for one line). Same in Hatari on STE.
+  - Hatari 2.4.1 differs in the details: on STF only the `$0888` bits are noisy (bits 12–15 read 0),
+    the noise follows the reading instruction and the code's address (DACTEST 0.0.2 said "12-bit",
+    the same code moved as 0.0.4 said "9-bit"). On STE (TOS 1.62) Hatari reads every word back
+    exactly (STE not tested on hardware).
+  - **Use the cookies**: `_VDO` ≥ `$00010000` (STE shifter or later) or `_MCH`; no cookie jar
+    (TOS < 1.06, e.g. this TOS 1.00 STF) means an ST, 9-bit palette.
+  - Consequence for any palette **read-modify-write** on an ST (fades reading `$FF8240`, saving a
+    palette to compute from it): **mask the value read with `$0777`**, otherwise the noise bits
+    enter the computation. Saving then restoring the raw words is harmless (the extra bits are
+    ignored on write).
 
 ## Memory map and ROM
 
