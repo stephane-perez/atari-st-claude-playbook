@@ -28,7 +28,9 @@ Nothing of the cartridge or of the manual is kept here: only what was learned.
 ## What it gives for a bug that only shows on the real machine
 
 - Palette and video base at the moment of the freeze: the cartridge copies them into the low
-  RAM before the menu (so with F1 they are above `$80000`). A black screen can then be told
+  RAM before the menu: palette at `$140` (32 bytes), video base at `$160`, also with F1, since
+  the copy is made after the low RAM has been moved (read in the cartridge code, not checked in
+  a run). A black screen can then be told
   apart: palette all zero, or the program not drawing.
 - Data a loader just brought in (is the area non-zero, does it end where expected).
 - The vectors (`$0..$400`) and the RAM above `$80000` that the program should have written.
