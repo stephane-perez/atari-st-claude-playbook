@@ -92,7 +92,7 @@ def main():
 
     cmd = ["hatari", "--machine", MACHINES[a.machine], "--memsize", str(a.mem),
            "--tos", os.path.abspath(a.tos), "--monitor", a.monitor,
-           "--sound", "off", "--statusbar", "off", "--borders", a.borders,
+           "--sound", "off", "--statusbar", "off", "--drive-led", "off", "--borders", a.borders,
            "--zoom", "1", "--fast-boot", "true", "--confirm-quit", "off",
            "--screenshot-dir", out, "--control-socket", sock_path]
     if a.prg:
