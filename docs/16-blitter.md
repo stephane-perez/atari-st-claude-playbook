@@ -110,6 +110,10 @@ Rules from FAQ b:
   warn that bit 7 then reads 0. **The two sources disagree**: if an effect depends on pausing,
   test it on real STE hardware and keep whichever behaviour the machine shows.
 
+Other sources on the same chip: Alive 6 (`docs/19`, with register typos) and Ray / .tSCc.
+(`docs/20`: no TT-RAM access, ~40 KB per VBL on an 8 MHz Mega ST, and a claim that X count is
+"words + 1" that disagrees with this FAQ: verify before use).
+
 ## Effect techniques (FAQ c.1–c.9)
 
 | Technique | How | Notes |

@@ -13,6 +13,8 @@
 Pitfalls met (see docs/03-reverse-engineering.md):
   * Unicorn: without ctl_set_cpu_model(UC_CPU_M68K_M68000) the behaviour differs from the
     68000 (unexpected exceptions); set it BEFORE mem_map/emu_start.
+  * Unicorn: write SR before A7. Writing SR after A7 left A7 = 0 (Dec 2026, Unicorn 2.1.4,
+    SR = $2700): the first push then fails with UC_ERR_WRITE_UNMAPPED at $FFFFFFFC.
   * Capstone: decodes 68020+ modes in 68000 mode, gets the size of some memory shifts
     wrong, rejects movec; always check on known code.
 """

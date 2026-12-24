@@ -28,11 +28,69 @@ ROMs are for you to supply (copyright) and to place in `tos/`.
   The Mega STE has the STE's high word: **compare the whole value**, not the high word only,
   when testing for STE-only hardware (extended joystick ports). JOYTEST tests `$00010000`
   and `$00030000` exactly; in Hatari 2.4.1 with EmuTOS the Mega STE is correctly excluded.
+- `_VDO` cookie (video hardware), the right test for "4096 colours / STE shifter features"
+  (12-bit palette, hardware scrolling registers): the **high word** gives the shifter.
+
+  | `_VDO` | Video |
+  |---|---|
+  | no cookie jar, or no `_VDO` | ST shifter (9-bit palette) |
+  | `$00000000` | ST shifter |
+  | `$00010000` | STE shifter (STE **and** Mega STE) |
+  | `$00020000` | TT shifter |
+  | `$00030000` | Falcon VIDEL |
+
+  Verified in Hatari 2.4.1 (VDOTEST 0.0.1, Dec 2026): TOS 1.00 and 1.04 have **no cookie jar**
+  (`$5A0` = 0); STE / TOS 1.62 `_VDO` = `$00010000`, `_MCH` = `$00010000`; Mega STE / TOS 2.06
+  `_VDO` = `$00010000`, `_MCH` = `$00010010`; Falcon / TOS 4.04 both `$00030000`. TT not tested.
+  Unlike `_MCH`, the Mega STE needs no special case here: its shifter is an STE shifter.
+  Test `_VDO >= $00010000` for a 12-bit palette (TT and Falcon ST-compatible palettes are 12-bit;
+  not tested here), `_VDO == $00010000` for STE-only video registers.
+- Reading a cookie (supervisor mode): `$5A0.l` points to the jar, or is 0 (TOS < 1.06, unless an
+  AUTO program installed a jar). The jar is a list of 8-byte entries, 4-byte id then 4-byte value,
+  ended by an entry whose id is 0 (its value is the jar's size). A minimal search:
+
+  ```
+  ; d1 = id ('_VDO'); out: d0 = value, Z = 0 if found
+  cookie:  moveq   #0,d0
+           move.l  $5a0.w,d2
+           beq.s   .done           ; no jar: Z = 1
+           move.l  d2,a0
+  .next:   move.l  (a0)+,d2        ; id (Z = 1 at the end entry)
+           beq.s   .done
+           move.l  (a0)+,d0        ; value
+           cmp.l   d1,d2
+           bne.s   .next
+           moveq   #1,d2           ; found: Z = 0
+  .done:   rts
+  ```
+
+  Same logic as VDOTEST's search, which ran under the five TOS above.
 - `_longframe` (`$59E`) is non-zero on a 68010 or later (exception frames carry a
   format word).
 - Read the cookie jar in supervisor mode (pointer at `$5A0`).
 - To know whether you are on an STE: test for the presence of STE registers with a protected
   access (temporary bus-error handler) rather than a hard-coded address.
+- **9-bit or 12-bit palette (DAC): do not detect it by reading the palette back.** Ray /
+  .tSCc.'s TGA viewer (`docs/20`) sets bit 3 of `$FFFF8240` with `bset.b`, waits one HBL and tests
+  it with `bclr.b`. **Verified wrong on a real STF** (owner's STF, 1 MB, TOS 1.00, Dec 2026; test
+  programs DACTEST / DACDIAG 0.0.4, each run 4 times, sometimes after moving them to another folder):
+  - DACTEST answered **"12-bit" in 4 runs out of 4** on that STF.
+  - The bits an ST does not have read back **noise, mostly ones**, and the noise changes from one run
+    to the next: written `$0000` read `$0000` in two runs and `$F088` / `$F880` in the two others;
+    written `$0777` read `$0FFF` or `$FFFF`. The noise covers **bits 12–15 too**, not only `$0888`.
+  - The real bits (`$0777`, 3 per component) always read back correctly.
+  - A **byte** write lands in both bytes: in run 3 colour 0 was `$0FFF`, `bset.b #3` on its high
+    byte left `$0F0F` (green lost for one line). Same in Hatari on STE.
+  - Hatari 2.4.1 differs in the details: on STF only the `$0888` bits are noisy (bits 12–15 read 0),
+    the noise follows the reading instruction and the code's address (DACTEST 0.0.2 said "12-bit",
+    the same code moved as 0.0.4 said "9-bit"). On STE (TOS 1.62) Hatari reads every word back
+    exactly (STE not tested on hardware).
+  - **Use the cookies** (`_VDO` above): `_VDO` ≥ `$00010000` (STE shifter or later) or `_MCH`; no cookie jar
+    (TOS < 1.06, e.g. this TOS 1.00 STF) means an ST, 9-bit palette.
+  - Consequence for any palette **read-modify-write** on an ST (fades reading `$FF8240`, saving a
+    palette to compute from it): **mask the value read with `$0777`**, otherwise the noise bits
+    enter the computation. Saving then restoring the raw words is harmless (the extra bits are
+    ignored on write).
 
 ## Memory map and ROM
 

@@ -75,7 +75,7 @@ exactly what SegmentedLine does.
 5. **Performance problem of parts 2, 6, 8, 10** (2 VBL per tick): unrelated to the routines read here. Still unidentified.
 6. **Not worth it for now**: Vincent's multi-object sort, Terdiman's precomputed replay, VDI-based hyper-cubes.
 
-Needs a decision from the owner before any adaptation (rule 11): which polygon filler to use (Mcoder `movem` fill vs
+Needs a decision from the owner before any adaptation (Demomaker's rule: routines come from the owner, see `atari-dck2/CLAUDE.md`): which polygon filler to use (Mcoder `movem` fill vs
 Terdiman generated spans), and whether memory for the clip tables / generated code is acceptable on a 1 MB STE.
 
 

@@ -73,6 +73,10 @@ tools/hatari_run.py --prg JOYTEST.TOS --tos tos/etos512uk.img --machine ste \
   "Practical details" below).
 - `--down`/`--up` hold a key between two times (a direction "held" when the screenshot is
   taken); `--key` is a short tap.
+- **TOS 1.00: `--prg` does not work.** Hatari 2.4.1 refuses its GEMDOS hard-disk emulation
+  below TOS 1.04 ("Please use at least TOS v1.04 for the HD directory emulation") and does not
+  autostart: no screenshot is taken. Put the program in `AUTO` on a floppy image instead
+  (`tools/mkst.py img.st LABEL prog.tos:AUTO/PROG.PRG`, then `--disk img.st`).
 - `--shortcut NAME@SEC` sends a Hatari shortcut through the control socket at that time,
   e.g. `--shortcut warmreset@30` or `coldreset@30` (repeatable): reset tests without a
   keyboard (docs/12).
