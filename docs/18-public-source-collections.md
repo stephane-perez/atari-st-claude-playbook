@@ -40,6 +40,7 @@ heuristic, not a verified reading; open the file before relying on one.
 | Non-blocking floppy loader, STE 4-bit fades, blitter effects (plasma, shade bobs, XOR fill), YM oscilloscope, zoomer, blitter MOD replay (BLITSnd) | `github.com/jhubrt/demOS` (Metal Ages / Cybernetics, MIT) | `docs/18-catalog/demos.md`. |
 | Packers / depackers | `Mcoder/10-19-2007/PACKERS` (Atomik, Automation, Fire, Ice, Gollum, Pompey, Jek, Bytekill, Minipak + 7 `SOURCES*` folders), `Mcoder/M_PACKER.1_9`, `Mcoder/demos/FULLSCR/PACK14.S`, `LINE/..` ; `noextra/examples/example.LZ7` | candidates to pack the parts of a trackloader demo. |
 | Floppy controller (WD1772) trackloading | `DNT Crew/PROGRAM.FDC` (`DNT5_FDC.S`, `WD_1772.S`, `EXEMPLE.S`) | to replace XBIOS `Floprd` (speed, compatibility). Remember Leonard's wait rule (`docs/17`, section 5). |
+| Step-by-step explanations for a beginner (timers, borders one at a time, scrollers, sprites, YM music, samples, fades) | `ggnkua ... ASM/Various/James Ingram/Tutorial/` (1994, public domain, credit asked) | section "James Ingram's tutorial" below: texts to read, not code to reuse as is. |
 | Boot sectors | `DNT Crew/BOOTSECT`, `BOOT_CDE` (`3D_BOOT`, `DRAWBOOT`, `FULLBOOT`, `HARDBOOT`, `BOOT_V36.S`) | tiny effects in a boot sector. |
 | Blitter | `DNT Crew/BLITTER/BLITTER.S`, `BLITZ_24`, `MONOEMUL` (mono emulator using the blitter) | Mega ST / STE only. |
 | Falcon / DSP | `DNT Crew/FALC_SCR`, `FS.22`, `DNT_PLAY.27` (module player), `SNDTRACK.DSP` | Falcon only. |
@@ -548,3 +549,82 @@ figures: Extreme 4 % @12.5 kHz and 9 % @25 kHz, Classical 15-92 %. Limits: only 
 sample memory x3 and several seconds of pre-computation (oversampling / extreme), 6-bit samples in extreme mode; the module has to be
 written for it. Not integrated in Demomaker (Lance by Hacking Lance v13 is the default STE player); kept for a future fullscreen part
 with music.
+
+## James Ingram's tutorial — "The 68000 programmer's introduction to demo techniques" (1994)
+
+`ggnkua/Atari_ST_Sources`, `ASM/Various/James Ingram/Tutorial/` (add it to the sparse checkout). About 160 KB of English
+texts (`.DOC`) with the Devpac sources (`.S`) and the assembled programs, one folder a chapter, common files in `INCLUDES/`.
+`README.TXT`: "released into the Public Domain"; every text ends with "All I ask is that you give me a credit for my ideas
+or code". Written and tuned on **the author's STE** (delays set with `nop`s, no machine detection): good to **understand** a
+technique, not a source of code for "every Atari" (`docs/17`). Read in December 2026; two programs were assembled with vasm
+and run in Hatari (below), the rest is from the texts.
+
+| Chapter | Subject | Files worth opening |
+|---|---|---|
+| `README.TXT`, `NOTES.TXT` | the `$70` vector (VBL), conventions | - |
+| `SCROLLER.001` | 32-pixel 4-plane scrollers: pixel by pixel, byte by byte, `MOVEP`, then `MOVEM` from the screen of 2 frames ago | `SCROLL_4.DOC`, `SCROLL_4.S` |
+| `SINE_WAV.002` | big sprite distorted line by line with a sine table, pre-shifting | `SINE_1.DOC` |
+| `TIMINGS.003` | VBL / HBL / MFP timers, top border, bottom border, both, scroller in the bottom border | `0_INTRO.DOC` (10 KB, the best text of the set), `1_TOP`, `2_BOT`, `4SCROLL`, `TEST.S` (try timer modes) |
+| `BORDERS.004` | cycle synchronisation, right border, left + right, full screen | `1_RIGHT.DOC`, `3_FULL.DOC`, `SYNC.S`, `3_FULL.S` |
+| `CHIP_MUS.005` | YM registers, a Mad Max tune recorded as a register stream and packed, sound fade, VU bars | `MUSIC.DOC`, `VU.DOC`, `COMPRES2.S`, `INCLUDES/DE_MUS.S` |
+| `SAM_STE.006` | STE DMA samples, chaining | `1_PLAY.DOC`, `2_PLAY.DOC` |
+| `SAM_FM.007` | samples through the YM (STF) with a timer, fast version, the full-screen case | `1_PLAY.DOC`, `4_FULLSC.DOC` |
+| `SPRITES.008` | masked pre-shifted sprite, "infinite" sprites, big sprite, oval path | `1_SPRITE.DOC` (14 KB), `2_TRAIL.DOC` |
+| `FADE.009` | palette fades STF / STE | `FADING.DOC` |
+| `ALL.010` | a full-screen demo that puts everything together; pre-computation done during the fade-in | `ALL.DOC`, `ALL.S` |
+| `BIGSCROL.011` | whole-screen scrolling (left, right, diagonal) with `MOVEM`; a sequencer made of a list (routine, duration, data) | `BIGSCROL.DOC` (21 KB) |
+| `TIME.S` | time measurement macros | - |
+
+The other folders of the author (`68000`, `RAM_DISK`, `fat_file`...) are GEM / disk utilities: nothing for a demo, no FDC code.
+
+### What is worth remembering
+
+- **Timer B sequence** (`TIMINGS.003/0_INTRO.DOC`): stop (`clr.b $fffffa1b`), vector `$120`, enable **and** mask bit 0
+  (`$fffffa07`, `$fffffa13`: one alone is not enough), data `$fffffa21`, control 8 = event count (one count a displayed
+  line); end of handler `bclr #0,$fffffa0f` + `rte`. Control values 1-7 = delay mode with prescaler 4, 10, 16, 50, 64, 100,
+  200; 9-15 = pulse extension. Timer C: only mask it (`bclr #5,$fffffa15`) and restore it; it disturbs any cycle-exact
+  code ("flickering every few seconds" on the top border when it is left on) - the same thing met with the part rasters
+  of Demomaker.
+- **Top border**: in the VBL, all interrupts masked, wait about 14 900 cycles (a `dbra` loop of 1 064 turns on his STE), then
+  `eor.b #2,$ffff820a.w` / 8 `nop` / `eor.b #2,$ffff820a.w`. **Bottom border**: Timer B on line 199, the handler waits for
+  the next line and does the same switch. No machine detection: the delay is the author's.
+- **Synchronising with the beam** (`1_RIGHT.DOC`, `SYNC.S`): wait until the video counter low byte `$ffff8209` is not 0,
+  then `sub.w d0,d1` (d1 = 16) and `lsl.w d1,d0`, which lasts 8 + 2n cycles: the classic variable-length shift. His
+  sentence "updated every 3 microseconds" is not exact; the principle is right.
+- **Full screen** (`3_FULL.S`): per line `move.b d3,(a1)` / `move.b d4,(a1)` (resolution: mono then low = left border),
+  90 `nop`, `move.b d4,(a0)` / `move.b d3,(a0)` (60 / 50 Hz = right border), 13 `nop`, the second mono switch
+  (`move.b d3,(a1)` / `nop` / `move.b d4,(a1)`), 12 `nop`: **512 cycles** (16 + 360 + 16 + 52 + 20 + 48, counted from the
+  source). 227 such lines, then the bottom border switch. Lines are **230 bytes**, of which he sees 192 displayed from byte
+  8; the first line stays normal (160 bytes) because the synchronisation takes place in it. Inspired by code of TEX
+  modified by Digital Insanity, which "didn't work on my STe". All the processor time is in the `nop`s: any effect goes
+  in their place, instruction by instruction with its cycle count.
+- **Samples and open borders do not mix on an STF** (`SAM_FM.007/4_FULLSC.DOC`): a Timer A sample interrupt in the middle
+  of the Timer B border handler makes the border flicker; masking it distorts the sound. Only solution: everything in
+  the VBL code with exact timing. On an STE, use the DMA.
+- **Scroller by `MOVEM` from the screen of 2 frames ago** (`SCROLL_4.DOC`): with 2 screens swapped every frame, the
+  picture of 2 frames ago is exactly one 16-pixel word to the right of the wanted one, so the body of the scroller is
+  copied by whole words with `MOVEM.L` (60 cycles for 12 longs against 144 with `MOVE.L` and 264 with `MOVEP.L`, his
+  figures) and only the last word comes from the font (`MOVEP.L`, two bytes of a 32-pixel character a frame). Speed is
+  fixed at 8 pixels a frame; needs at least 2 screens. `BIGSCROL.DOC` applies the idea to the whole screen.
+- **"Infinite" sprites** (`2_TRAIL.DOC`, effect first seen by him in the ULM megademo): 4 to 6 screens in rotation, the sprite is
+  drawn and **never erased**; each screen keeps what it received on its previous turns, so the trail seems to move.
+  Costs one sprite a frame whatever the number seen.
+- **Chip music as a register stream** (`MUSIC.DOC`): a Mad Max player is run once, the 11 YM registers are recorded every
+  frame (more than 40 KB), regrouped by register and packed (control byte: bit 7 = 1 block of n equal bytes, 0 = list of n
+  bytes; n = 0 means 128): about 26 KB, and playing costs almost nothing and always the same time (which is what a
+  full screen needs). The same idea as the YM formats. The original player writes the YM with a `MOVEM` on
+  `$ffff8800-$ffff882f` (register numbers and data interleaved): this uses the mirrors of the YM addresses. Known
+  compatibility point, **not verified here**: the Falcon does not mirror these addresses.
+- **Samples through the YM** (`SAM_FM.007/1_PLAY.DOC`): unsigned sample byte x 4 into a table of 3 volume bytes + 1
+  padding byte (table derived from `PLAYBACK.S` of an ST Format cover disk), written to the three volume registers;
+  YM register 7 keeps its top bits ("if this is 0 ... the disk drive stops responding": port A direction).
+
+### Two programs assembled and run (Hatari only, STF TOS 1.04)
+
+- `SPRITES.008/2_TRAIL.S` (infinite sprites, ball 32 x 31, 4 planes): works; 16 500 cycles a frame (10 %), measured;
+  4 screens + 12 KB of pre-shifted data = 149 KB. **The `INCLUDES/PRE_SHFT.S` of the archive is not the one of the
+  author's `2_TRAIL.PRG`**: it shifts zeros into the mask (black rectangles around the sprite, seen); the program's own
+  code (disassembled) has `move.w #$ffff,(a2)+` and `moveq #-1,d3` at those two places, which agrees with his text.
+- `TIMINGS.003/4SCROLL.S` (top and bottom borders open + 32-pixel scroller in the bottom border): works in Hatari;
+  26 000 cycles (16 %) in the VBL, measured. Not tried on an STE or on a real machine (delays set by `nop`s).
+
