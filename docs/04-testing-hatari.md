@@ -29,6 +29,9 @@ ROMs are searched in `tos/` by name pattern (1.04, 1.62, 2.06, 4.04 in the file 
 
 1. Starts `Xvfb :99` (virtual screen), `SDL_AUDIODRIVER=dummy`.
 2. Launches `hatari` with `--control-socket`.
+   The status bar and the overlay drive LED are both off (`--statusbar off --drive-led off`): without the second option
+   Hatari draws a small green rectangle in the top right corner of every screenshot while the GEMDOS drive or a floppy is
+   accessed, which is easily mistaken for part of the picture.
 3. Waits for TOS to boot (`--boot-timeout`); screenshot times are the positional arguments, in
    seconds (`15 25` by default), and `--out` is a **folder**.
 4. Sends keys with `xdotool` (`--key KEY@SECONDS`).
