@@ -34,6 +34,12 @@ Everything written here was met in real work; the pitfalls are not theoretical.
 10. **Do not name new projects in `docs/07`.** Case studies added from now on describe the
     game or program by its genre and technique only (e.g. "Platform game"), never by its
     title or the project's name. Existing entries are kept as they are.
+11. **Never wait in real time in Hatari: fast forward and saved states, by default.** Any
+    run past the TOS boot uses `--fast-forward yes` (fifo `hatari-option --fast-forward yes`);
+    the interesting moment (menu, level, screen) is reached once, saved
+    (`hatari-path memsave F` + `hatari-shortcut savemem`), and every later trial starts from
+    it with `--memstate F`. Emulated time is unchanged, so measurements stay valid. One
+    Hatari at a time when keys are sent at fixed real times (docs/04).
 
 ## Setup (≈ 5 minutes)
 
