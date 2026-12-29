@@ -82,4 +82,137 @@ earlier work and pre-rendered games (Donkey Kong Country) as a relative.
 
 ## 2. The Atari ST port
 
-*(Written as the work progresses; see the state line of each section.)*
+**State (2026-12-29).** Tools and test program written and run: **verified in Hatari only**
+(v2.4.1, real TOS ROMs), not on a real machine (rule 2). What is ported is the codec itself
+(stage 2 of the history above: a lit object turning, and the same object under a moving light).
+The scrolling world with a projected hero (stage 3) is not written: see "Not done" below.
+
+### Pipeline
+
+```
+tools/bx3d_render.py   mesh (built-in shape or Wavefront OBJ) -> PNG frames, lit and shadowed
+tools/bx3d_pack.py     PNG frames -> one .bx3 file: palette + tile library + one map per frame
+examples/bx3d/bx3d.s   68000 player, the .bx3 file is included in the PRG
+make -C examples/bx3d  runs the three steps -> build/bx3d/BX3D.PRG and bx3d.st (floppy image)
+```
+
+The packer takes **any** PNG sequence of at most 320 × 200 (black = background), so frames may
+come from another renderer (Blender, POV-Ray, a video). Both tools need only numpy and Pillow.
+
+```sh
+tools/bx3d_render.py --shape knot --size 176 --frames 120 --light-frames 40 --out out/knot
+tools/bx3d_pack.py --seq 'out/knot/rot_*.png' --seq 'out/knot/light_*.png' --tiles 4096 \
+    --y0 1 -o build/data.bx3 --preview out/preview.png
+tools/bx3d_pack.py --info build/data.bx3        # header, cells changed per frame
+tools/bx3d_pack.py --unpack build/data.bx3 out/decoded
+```
+
+- `bx3d_render.py`: z-buffer rasteriser, smooth normals, Blinn-Phong lighting, cast shadows
+  (shadow map), 3 × 3 supersampling. `--shape knot|torus|trefoil` or `--obj FILE` (colours from
+  `usemtl` + the `Kd` lines of the `.mtl`). The light is fixed and the object turns, so the
+  shading really changes; `--light-frames` adds a sequence where the light turns instead.
+- `bx3d_pack.py` steps:
+  1. **Palette**: k-means on the pixels gives 15 colours (+ black) on the ST's 512-colour grid
+     (`--ste`: 4 096); each entry is then moved one step at a time while the error of the
+     *dithered* result drops. Sorted dark to bright, so colour 15 suits the text.
+  2. **Dithering**: for every pixel, the pair of palette colours and the proportion that mix
+     closest to it, then an 8 × 8 Bayer threshold **aligned on the tile grid** chooses one of the
+     two. `--noise` penalises pairs of distant colours (0.25 gave red / green speckles in the
+     blue, 0.8 is the default).
+  3. **Tiles**: identical tiles are merged; if more than `--tiles` remain, k-means groups them
+     (on 2 × 2 averages, plus the pixels at a low weight to keep edges in place) and each group is
+     replaced by its member nearest to the centre, so every kept tile is a real dithered tile.
+  4. The file is read back, decoded and compared with the source frames (PSNR printed).
+
+### File format (`.bx3`, big-endian)
+
+| Offset | Content |
+|---|---|
+| 0 | `BX3D` |
+| 4 | version (1) |
+| 6, 8 | window size in cells: columns (even), rows |
+| 10, 12 | window position on the 40 × 25 screen: column (even), row |
+| 14, 16, 18 | number of tiles, of frames, of sequences |
+| 20 | palette, 16 words |
+| 52 | per sequence: first frame, frame count |
+| … | maps: frames × rows × columns words (tile number) |
+| … | tiles: 32 bytes each = 8 rows × 4 bytes (bitplanes 0 to 3 of the row) |
+
+### The player (`examples/bx3d/bx3d.s`)
+
+- A tile row is stored as the long `plane0.plane1.plane2.plane3`: **`movep.l dn,off(a1)`** writes
+  those 4 bytes to `off`, `off+2`, `off+4`, `off+6`, i.e. the 8 pixels of one half of a 16-pixel
+  screen word in all 4 bitplanes (same trick as the c2p of `docs/20`). A tile is
+  `movem.l (a0)+,d0-d3` + 4 `movep.l`, twice; the right-hand cell of a pair uses offsets + 1.
+- **Only changed cells are drawn**: the program keeps, for each of its two screens, the tile
+  number shown in every cell and compares it with the new map (`cmp.w (a4)+,d7` / `beq`).
+- Double buffer through `Setscreen` + `Vsync`, frame counter `_frclock` read with `Supexec`,
+  keys through BIOS `Bconstat` / `Bconin` (scancodes). No hardware register is touched, plain
+  68000 code: the same PRG runs from the 520 ST to the Falcon. On exit the screen, resolution
+  and palette are restored and the program prints the frames shown and the VBLs elapsed.
+- Keys: Esc quit, Space pause, Left / Right direction, Up / Down one frame every 1 to 9 VBLs,
+  1–9 sequence.
+- Cost, **computed from the instruction timings, not measured**: about 350 cycles for a drawn
+  tile, about 30 for a skipped one; an 8 MHz ST has about 160 000 cycles per 50 Hz frame, so
+  roughly **400 changed tiles per VBL** once the system calls are paid.
+
+### Measurements
+
+Test data: `knot` (17 280 triangles, two colours, shadows), 176 × 176 window = 22 × 22 cells,
+120 frames for one turn + 40 frames of moving light.
+
+| Step | Result |
+|---|---|
+| Cells in the 160 frames | 77 440 |
+| Different tiles after dithering | 25 108 |
+| Tiles kept (`--tiles 4096`) | 4 096 = 131 072 bytes |
+| Maps | 154 880 bytes |
+| File | 286 012 bytes, against 2 478 080 for the same frames as raw 4-bitplane pictures (8.7 : 1) |
+| PSNR against the rendered frames | 27.5 dB (30.6 dB with all 25 108 tiles: the rest is the 16-colour dithering); 6 144 tiles give 28.0 dB, 8 192 give 28.4 dB |
+| Cells redrawn per frame (against 2 frames back) | turn: 181 on average, 196 at most, of 484; light: 77 / 108 |
+
+Runs in Hatari (program started, Esc sent after about 35 s, numbers printed by the program):
+
+| Machine, TOS, RAM | Frames / VBLs | |
+|---|---|---|
+| ST, TOS 1.04, 1 MB | 1 736 / 1 738 | one frame per VBL: 50 frames per second |
+| STE, TOS 1.62, 1 MB | 1 899 / 1 901 | same |
+| Mega STE, TOS 2.06, 1 MB | 2 114 / 2 116 | same |
+| Falcon, TOS 4.04, 4 MB, RGB | 1 751 / 1 751 | same |
+| 520 ST, TOS 1.00, 512 KB, from `AUTO` | 803 / 805 | same; the 288 KB PRG loads (`Mshrink` to 326 124 bytes) |
+| 520 ST, TOS 1.04, 512 KB, from `AUTO` | 822 / 824 | same |
+| ST, TOS 1.04, stress data: 320 × 176 window, **604 tiles redrawn per frame** | 868 / 1 738 | one frame every 2 VBLs: 25 frames per second, as the computed cost predicts |
+
+Keys checked on the ST / TOS 1.04 run: `2` shows the moving-light sequence, Space freezes the
+picture (two screenshots one second apart are identical), Left reverses the turn.
+
+No real-time renderer was written for comparison, so no speed ratio is claimed; the frames hold
+per-pixel lighting and cast shadows of a 17 280-triangle mesh.
+
+### Lessons
+
+- **The dithering decides everything.** Ordered and grid-aligned, it gives 3 : 1 from exact
+  duplicates alone on a turning object. Choosing the nearest palette colour after adding a
+  threshold was poor with a free palette; choosing the best *pair* first is what made the
+  16 colours look right.
+- A palette found by k-means alone drifts to greyish averages; scoring the palette on the
+  dithered result fixes it.
+- Past a few thousand tiles the gain is small here (4 096 → 8 192: + 0.9 dB), and maps become
+  the larger part of the file as frames are added: the map of a frame costs 968 bytes, about
+  30 tiles.
+- A frame costs CPU only for the cells that differ: finer rotation steps cost memory, not time.
+- The picture is rewritten on a hidden screen: the same data would not hold at 50 Hz if most of a
+  full screen changed every frame (stress run).
+
+### Not done, and ideas (hypotheses, nothing tested)
+
+- **The River Fork scheme** (large views, scrolling window, hero projected with tables, occlusion
+  masks). The NES scrolls for free; an STF has no hardware scrolling, so a moving window would
+  redraw every cell: about 1 000 tiles, 2 to 3 VBLs with this player. On an STE the hardware
+  scrolling (`$FFFF820F`, `$FFFF8265`) would bring it back to drawing the new edge only.
+- Sprites over the tiles (mask per size, cells marked "to restore" in the per-screen map).
+- Faster drawing: map entries stored as ready-made offsets, 16 × 8 tiles written with `move.l`,
+  or generated code per frame transition (`docs/20`, "Unrolling loops").
+- Tile numbers on 12 bits, or maps delta-coded between frames, to shrink the maps.
+- A real machine trial: nothing here should be Hatari-specific (system calls only), but it has
+  not been seen on hardware.

@@ -83,6 +83,7 @@ sh scripts/smoke-test.sh                # proves the chain: vasm -> Hatari -> TO
 | Pack / unpack a PRG | `upx` (`upx-ucl`) | `atari/tos` format; only with the user's agreement (docs/03) |
 | Stream a sample from an ACSI disk without blocking | `examples/acsi-stream/` | non blocking ACSI DMA reads, automatic `Fread` fallback (docs/11) |
 | Hatari ACSI hard-disk image + bench | `tools/mkacsi.py`, `tools/acsi_bench.py` | MBR + FAT16 1 KB clusters; counters through the control socket (docs/11) |
+| Pre-rendered 3D as tiles (BX3D idea) | `tools/bx3d_render.py`, `tools/bx3d_pack.py`, `examples/bx3d/` | lit object -> frames -> 16 colours + shared 8x8 tile library + maps; `movep.l` player (docs/21) |
 | Files on SD card / DOS partition | `mtools` | `mcopy -bspm`, `MTOOLS_SKIP_CHECK=1` |
 
 ## Typical workflows
@@ -154,3 +155,4 @@ Full catalogue: `docs/06-pitfalls.md`.
 | `docs/18-public-source-collections.md` | Public source collections (DNT Crew, Mcoder, Pierre Terdiman, NoExtra framework): where to find a save/restore, an STF ProTracker replay, scrollers, sprites, packers, FDC code; per-file catalogues in `docs/18-catalog/` |
 | `docs/19-m68k-references.md` | Indexed outside references: Perihelion 68000 tutorials (+ register/IKBD/cycle appendices), 68000 peephole optimisations, Alive STE coding notes, ST bitplanes explained; access from a session, errors found |
 | `docs/20-ray-tscc-coding-docs.md` | Ray / .tSCc. docs summarised: blitter set-up, loop unrolling and generated code, c2p (movep, tables, delta, nibble), avoiding c2p, interlacing, texture mappers, 3D pipeline (edges, portals, radix sort, clipping), 8 bpp blending, fixed point, YM sample replay |
+| `docs/21-bx3d-tile-codec.md` | BX3D (Benj Edwards, NES): pre-rendered 3D as a tile codec, what its public material shows; the ST port: renderer, packer, file format, `movep.l` player, measurements |
