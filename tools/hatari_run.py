@@ -65,6 +65,9 @@ def main():
                          "(repeatable), e.g. warmreset@30, coldreset@30")
     ap.add_argument("--hd-files", action="append", default=[], metavar="SRC[:DEST]",
                     help="file copied next to the program in the GEMDOS hard disk (repeatable)")
+    ap.add_argument("--hd-out", action="store_true",
+                    help="with --prg: copy the files the program wrote on its GEMDOS hard disk "
+                         "to <out>/hd at the end (results, dumps)")
     ap.add_argument("--borders", choices=["on", "off"], default="off",
                     help="show the borders (useful for overscan)")
     ap.add_argument("--display", default=":99", help="Xvfb display number")
@@ -147,6 +150,9 @@ def main():
     except subprocess.TimeoutExpired:
         h.kill()
     xvfb.terminate()
+    if a.prg and a.hd_out:
+        shutil.rmtree(os.path.join(out, "hd"), ignore_errors=True)
+        shutil.copytree(os.path.join(work, "hd"), os.path.join(out, "hd"))
     shutil.rmtree(work, ignore_errors=True)
     print("screenshots in", out, ":", sorted(f for f in os.listdir(out) if f.endswith(".png")))
 

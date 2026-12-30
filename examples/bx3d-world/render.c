@@ -155,7 +155,7 @@ static float solid(float x, float z)
 {
     float h = terrain(x, z), r = sqrtf(x*x+z*z); int i;
     if (r > shore(x, z)-0.75f) return 99;
-    if (h < -0.12f) h = -0.12f;
+    if (h < -0.22f) h = -0.22f;      /* the river and the pond can be waded */
 #define DISC(cx,cz,rad,top) { float dx = x-(cx), dz = z-(cz); if (dx*dx+dz*dz < (rad)*(rad) && (top) > h) h = (top); }
     for (i = 0; i < N(rocks); i++) DISC(rocks[i].x, rocks[i].z, rocks[i].r+0.05f, terrain(rocks[i].x, rocks[i].z)+rocks[i].top)
     for (i = 0; i < N(trees); i++) DISC(trees[i].x, trees[i].z, 0.34f, 99)

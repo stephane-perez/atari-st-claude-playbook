@@ -131,6 +131,11 @@ start:  move.l  4(sp),a0
         bsr     print
         ifnd    SCRIPT
         bsr     waitkey
+        swap    d0
+        cmp.b   #$20,d0                 ; D: the demo plays the recorded route
+        seq     demo
+        else
+        st      demo
         endc
 
         lea     shown,a0                ; nothing drawn yet in either bitmap
@@ -183,10 +188,8 @@ start:  move.l  4(sp),a0
         add.l   #9830,d0
         move.l  d0,(a4)+
         dbra    d7,.coin
-        ifd     SCRIPT
         move.l  #script,script_p
         clr.w   script_n
-        endc
 
         pea     ikbd_off(pc)            ; mouse off: only keys and joystick packets come
         clr.w   -(sp)
@@ -241,12 +244,8 @@ loop:   move.l  vblcount,d0             ; one step of the game per VBL elapsed (
         bne.s   .step
         bsr     render
         addq.l  #1,n_frames
-        ifd     SCRIPT
-        ifnd    HOLD
-        tst.b   script_end
+        tst.b   script_end              ; the demo is over
         bne.s   .out
-        endc
-        endc
         tst.b   keys+$01                ; Esc
         beq     loop
 .out:
@@ -428,12 +427,9 @@ pkt_len: dc.b   7,5,2,2,2,2,6,2,1,1     ; bytes following $F6..$FF
         even
 
 ; ---- the game: one VBL of time ------------------------------------------------
-game:
-        ifd     SCRIPT
-        tst.b   script_end
-        beq.s   .sc0
-        rts
-.sc0:   subq.w  #1,script_n
+game:   tst.b   demo                    ; demo: the keys come from the recorded route
+        beq     .sc9
+        subq.w  #1,script_n
         bpl     .sc9
         move.l  script_p,a0
         move.w  (a0)+,d0                ; steps, keys
@@ -453,7 +449,6 @@ game:
         scs     (a0,d2.w)
         dbra    d1,.sc2
 .sc9:
-        endc
         tst.w   camcool                 ; camera
         beq.s   .cam
         subq.w  #1,camcool
@@ -1759,10 +1754,10 @@ decimal:
         bsr     print
         rts
 
-        ifd     SCRIPT
+; The demo: pairs of words (game steps, keys: bit 0 up, 1 down, 2 left, 3 right,
+; 4 jump, 5 F1, 6 F2), ended by 0. Written by route.py from the height map.
 script_k: dc.b  $48,$50,$4b,$4d,$39,$3b,$3c,0
-        include "script.i"
-        endc
+        include "demo.i"
 ikbd_off: dc.b  $12
 ikbd_on:  dc.b  $08
 msg_title:
@@ -1775,8 +1770,10 @@ msg_title:
         dc.b    "Space / fire        jump",13,10
         dc.b    "F1  F2              turn the camera",13,10
         dc.b    "Esc                 quit",13,10,10
+        dc.b    "Find the 8 coins: some are on rocks.",13,10,10
         dc.b    "Idea: BX3D for the NES, Benj Edwards",13,10,10
-        dc.b    "Press a key...",0
+        dc.b    "Press D for the demo (it plays alone),",13,10
+        dc.b    "another key to play...",0
 msg_ste:
         dc.b    "BXWORLD "
         VERSION
@@ -1866,12 +1863,10 @@ h_sx:      ds.w 1
 h_sy:      ds.w 1
 h_sg:      ds.w 1
 h_size:    ds.w 1
-        ifd     SCRIPT
 script_p:  ds.l 1
 script_n:  ds.w 1
 script_end: ds.b 1
-           even
-        endc
+demo:      ds.b 1
 flip_req:  ds.b 1
 flip_hs:   ds.b 1
 flip_off:  ds.b 1

@@ -40,7 +40,7 @@ import bx3d_pack as bp
 
 
 # Where the hero starts and where the coins are (x, z in world units; see render.c for the scene).
-START = (-1.5, 6.8)
+START = (-0.5, 7.6)
 COINS = [(-3.2, -1.8), (-1.2, -2.9), (4.9, 1.0), (6.1, -0.3), (0.0, 4.6),      # on rocks
          (-6.5, 0.5), (2.5, -5.5), (3.6, 6.4)]                                  # on the ground
 
@@ -61,7 +61,7 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--tiles", type=int, default=16384)
     ap.add_argument("--noise", type=float, default=0.8)
-    ap.add_argument("--red", type=int, default=8000, help="extra red pixels in the palette sample")
+    ap.add_argument("--red", type=int, default=2000, help="extra red pixels in the palette sample")
     ap.add_argument("--preview")
     o = ap.parse_args()
     D = defines(os.path.join(os.path.dirname(os.path.abspath(__file__)), "scene.h"))
