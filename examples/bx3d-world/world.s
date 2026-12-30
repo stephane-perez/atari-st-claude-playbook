@@ -1,32 +1,39 @@
-; BXWORLD.PRG - a BX3D-style world for the Atari STE (docs/21).
+; BXWORLD.PRG, 1 MB version - a BX3D-style world for the Atari ST and STE (docs/21).
 ; An island pre-rendered from 32 camera angles is stored as maps of 8x8 tiles
-; sharing one library. The program keeps the current view as a 768 x 400 bitmap
-; (two of them: double buffer), shows a 320 x 200 window of it with the STE
-; hardware scrolling, and draws the hero and the coins as real 3D points:
-; projected by tables, scaled, hidden behind the scenery (one depth per cell).
+; sharing one library. The screen is a window of 40 x 25 tiles on the current
+; view; it follows the hero by steps of 16 pixels (8 lines): the picture already
+; on screen is copied 16 pixels further into the other screen and only the new
+; edge is drawn. The hero and the coins are real 3D points: projected by tables,
+; scaled, hidden behind the scenery (one depth per cell).
 ; Idea: Benj Edwards' BX3D for the NES (bxfoundry.com/bx3d).
 ;
-; Build: make (render.c -> pack_world.py -> route.py -> this file), or
+; Build: make (render.c -> pack_world.py --lite -> route.py -> this file), or
 ;   vasmm68k_mot -Ftos -tos-flags=1 -no-opt -nosym -I<dir of WORLD.BIN and demo.i> -o BXWORLD.PRG world.s
-; Machine: STE or Mega STE, colour monitor, 2 MB (1.7 MB of free RAM with 8192 tiles,
-; 1.9 MB with 16384). The program is 1.2 MB, 0.5 MB packed with UPX. Not for ST, TT or Falcon.
+; Machine: ST, STE or Mega STE with 1 MB, colour monitor. Not for TT or Falcon.
+; No hardware scrolling is used; the BLiTTER draws the sprites on an STE.
+;
+; Memory: the maps and depths of the 32 views and the hero's sprites are packed
+; (LZ4); one view and one group of 4 sprites are unpacked at a time.
 ;
 ; Keys: arrows or joystick (port 1) walk, Space or fire jump,
 ;       F1 / F2 turn the camera, Esc quit. D on the title screen: the demo.
 ;
 ; Options (-D...): SCRIPT starts the demo at once and waits for no key, DUMP writes
-; DUMP.BIN at the end (test_world.py); NOBLIT draws the sprites with the CPU;
+; DUMP.BIN at the end (test_world.py); NOBLIT never uses the BLiTTER;
 ; NOHUD, NOCOIN, NOSPR, NOOCC, NOREST leave a part out, to measure what it costs.
 
 VERSION macro
-        dc.b    "0.0.3"
+        dc.b    "0.1.0"
         endm
 
 COLS    equ     96                      ; cells in a view (must match WORLD.BIN)
 ROWS    equ     50
-STRIDE  equ     COLS*4                  ; bytes per bitmap line
-GUARD   equ     80                      ; spare lines above and below (sprites may stick out)
 CELLS   equ     COLS*ROWS
+WCOLS   equ     40                      ; cells on the screen
+WROWS   equ     25
+WCELLS  equ     WCOLS*WROWS
+STRIDE  equ     160                     ; bytes per screen line
+SCRSIZE equ     32000
 SCRW    equ     320
 SCRH    equ     200
 
@@ -34,7 +41,7 @@ SPEED   equ     3932                    ; walk: 3 units per second, 16.16 per VB
 GRAV    equ     524                     ; 20 units / s2
 JUMPV   equ     9809                    ; jump: 1.4 units high
 STEPUP  equ     26214                   ; highest step walked up: 0.4 unit
-CAMWAIT equ     3                       ; steps between two camera angles - 1 (a full picture takes 3 to 4 VBLs)
+CAMWAIT equ     4                       ; steps between two camera angles - 1 (a full picture takes 4 to 5 VBLs)
 MARGIN  equ     3                       ; scenery hides the hero when nearer by 0.6 unit
 
 ; header of WORLD.BIN
@@ -72,9 +79,18 @@ US      equ     (MAXC+1)*SLOT           ; the counter's
         section text
 
 ; A tile is 8 rows of 4 bytes (bitplanes 0-3): movep.l puts one row in the bitmap.
+; A tile number is 12 bits: a byte in one table (a2), half a byte in another (a5).
 TILE    macro                           ; \1 = 0 (left half of the word) or 1
         moveq   #0,d7
-        move.w  (a2)+,d7
+        ifeq    \1
+        move.b  (a5),d7
+        lsr.b   #4,d7
+        else
+        move.b  (a5)+,d7
+        and.b   #15,d7
+        endc
+        lsl.w   #8,d7
+        move.b  (a2)+,d7
         cmp.w   (a4)+,d7
         beq.s   .same\@
         move.w  d7,-2(a4)
@@ -95,7 +111,7 @@ TILE    macro                           ; \1 = 0 (left half of the word) or 1
 
 
 start:  move.l  4(sp),a0
-        move.l  #$100+stack_top-start,d0
+        move.l  #$100+bss_end-start,d0
         lea     stack_top,sp
         move.l  d0,-(sp)
         move.l  a0,-(sp)
@@ -113,24 +129,31 @@ start:  move.l  4(sp),a0
         and.b   #$fc,$484.w             ; held when the keyboard vector is taken would repeat for ever
 
         lea     world,a6                ; a6 = data, for the whole program
-        move.l  $5a0.w,d0               ; cookie jar: _MCH must say STE (1.xxxx)
-        beq     not_ste
+        sf      blit
+        move.l  $5a0.w,d0               ; cookie jar: none, or _MCH 0 = ST; 1 = STE, Mega STE
+        beq.s   .st
         move.l  d0,a0
 .cookie:
         move.l  (a0)+,d0
-        beq     not_ste
+        beq.s   .st
         move.l  (a0)+,d1
         cmp.l   #"_MCH",d0
         bne.s   .cookie
         swap    d1
+        tst.w   d1
+        beq.s   .st
         cmp.w   #1,d1
-        bne     not_ste
+        bne     not_ste                 ; TT, Falcon
+        ifnd    NOBLIT
+        st      blit                    ; every STE has the BLiTTER
+        endc
+.st:
         move.w  #4,-(sp)                ; Getrez: colour monitor only
         trap    #14
         addq.l  #2,sp
         cmp.w   #2,d0
         bhs     not_ste
-        cmp.l   #"BXW1",(a6)
+        cmp.l   #"BXW2",(a6)
         bne     not_ste
         cmp.w   #COLS,H_COLS(a6)
         bne     not_ste
@@ -154,19 +177,24 @@ start:  move.l  4(sp),a0
         st      demo
         endc
 
-        lea     shown,a0                ; nothing drawn yet in either bitmap
-        move.w  #2*CELLS-1,d0
+        lea     shown,a0                ; nothing drawn yet in either screen
+        move.w  #2*WCELLS-1,d0
 .inv:   move.w  #$ffff,(a0)+
         dbra    d0,.inv
         move.w  #-1,valid
-        move.w  #-1,valid+10
+        move.w  #-1,valid+6
         move.w  #-1,c_view
+        move.w  #-1,vm_view
+        move.w  #-1,spr_g
         move.w  #150,hud_t
         ifd     NOHUD
         clr.w   hud_t
         endc
-        move.l  #bitmap0+GUARD*STRIDE,bufp
-        move.l  #bitmap1+GUARD*STRIDE,bufp+4
+        move.l  #scr0+255,d0            ; two screens 64 KB apart: one byte of the video
+        clr.b   d0                      ; address tells them apart, so a flip is one write
+        move.l  d0,bufp
+        add.l   #$10000,d0
+        move.l  d0,bufp+4
 
         move.w  H_X(a6),d0              ; hero at his starting point, on the ground
         ext.l   d0
@@ -215,7 +243,7 @@ start:  move.l  4(sp),a0
         dbra    d0,.sp
         move.b  $ffff8201.w,old_vid
         move.b  $ffff8203.w,old_vid+1
-        move.b  $ffff820d.w,old_vid+2
+        move.b  $ffff8260.w,old_vid+2
         move.l  $70.w,old_vbl
         move.l  $118.w,old_ikbd
         move.l  #vbl,$70.w
@@ -225,6 +253,11 @@ start:  move.l  4(sp),a0
 .bl:    clr.w   (a0)+
         dbra    d0,.bl
         move.w  #$2300,sr
+        move.l  vblcount,d0             ; low resolution, set just after a VBL
+.vs:    cmp.l   vblcount,d0
+        beq.s   .vs
+        clr.b   $ffff8260.w
+        move.b  bufp+2,$ffff8203.w
 
         bsr     render                  ; first picture, then the colours
         lea     H_PAL(a6),a0
@@ -271,9 +304,7 @@ loop:   move.l  vblcount,d0             ; one step of the game per VBL elapsed (
         move.l  old_ikbd,$118.w
         move.b  old_vid,$ffff8201.w
         move.b  old_vid+1,$ffff8203.w
-        move.b  old_vid+2,$ffff820d.w
-        clr.b   $ffff820f.w
-        clr.b   $ffff8265.w
+        move.b  old_vid+2,$ffff8260.w
         lea     old_pal,a0
         lea     $ffff8240.w,a1
         moveq   #15,d0
@@ -314,13 +345,13 @@ loop:   move.l  vblcount,d0             ; one step of the game per VBL elapsed (
         trap    #1
         lea     12(sp),sp
         move.l  bufp,-(sp)
-        move.l  #ROWS*8*STRIDE,-(sp)
+        move.l  #SCRSIZE,-(sp)
         move.w  d3,-(sp)
         move.w  #$40,-(sp)              ; Fwrite
         trap    #1
         lea     12(sp),sp
         move.l  bufp+4,-(sp)
-        move.l  #ROWS*8*STRIDE,-(sp)
+        move.l  #SCRSIZE,-(sp)
         move.w  d3,-(sp)
         move.w  #$40,-(sp)
         trap    #1
@@ -385,19 +416,7 @@ not_ste:
         bra.s   quit
 
 ; ---- interrupts ------------------------------------------------------------
-; VBL: the new bitmap address and scroll values are written here, all together.
-vbl:    tst.b   flip_req
-        beq.s   .no
-        move.b  flip_adr+1,$ffff8201.w
-        move.b  flip_adr+2,$ffff8203.w
-        move.b  flip_adr+3,$ffff820d.w
-        move.b  flip_adr+1,$ffff8205.w  ; and the counter itself: the base was already
-        move.b  flip_adr+2,$ffff8207.w  ; copied to it for this frame (STE: writable)
-        move.b  flip_adr+3,$ffff8209.w
-        move.b  flip_off,$ffff820f.w    ; words skipped at the end of each line
-        move.b  flip_hs,$ffff8265.w     ; pixel scroll 0..15
-        sf      flip_req
-.no:    addq.l  #1,vblcount
+vbl:    addq.l  #1,vblcount
         move.l  old_vbl,-(sp)           ; then the system's handler
         rts
 
@@ -621,7 +640,7 @@ ground: asr.l   #8,d0
         rts
 
 ; ---- one picture -----------------------------------------------------------------
-render: move.w  cur,d0                  ; draw in the bitmap that is not displayed
+render: move.w  cur,d0                  ; draw in the screen that is not displayed
         eor.w   #1,d0
         move.w  d0,back
         lsl.w   #2,d0
@@ -630,21 +649,17 @@ render: move.w  cur,d0                  ; draw in the bitmap that is not display
         lea     shown,a0
         tst.w   back
         beq.s   .s0
-        add.l   #2*CELLS,a0
+        lea     2*WCELLS(a0),a0
 .s0:    move.l  a0,shownp
         move.w  back,d0
-        mulu    #10,d0
+        mulu    #6,d0
         add.l   #valid,d0
         move.l  d0,validp
-
         move.w  back,d0                 ; what the sprites left there
         mulu    #NSLOT*SLOT,d0
         add.l   #slots,d0
         move.l  d0,slotp
-        move.l  validp,a0
-        move.w  view,d0
-        cmp.w   (a0),d0
-        sne     vchg                    ; this bitmap still shows another view
+        bsr     getview                 ; map and depths of the view, unpacked
 
 ; the hero in this view: column, rows of his feet and of the ground below, depth
         move.l  hx,d0
@@ -665,7 +680,7 @@ render: move.w  cur,d0                  ; draw in the bitmap that is not display
         bsr     projy
         move.w  d0,h_sg
 
-; the window follows the hero
+; the window follows the hero by steps of 16 pixels and 8 lines (at once when far)
         move.w  h_sx,d0
         sub.w   #SCRW/2,d0
         bpl.s   .w0
@@ -673,15 +688,72 @@ render: move.w  cur,d0                  ; draw in the bitmap that is not display
 .w0:    cmp.w   #COLS*8-SCRW,d0
         ble.s   .w1
         move.w  #COLS*8-SCRW,d0
-.w1:    move.w  d0,wx
-        move.w  h_sg,d0
+.w1:    move.w  d0,d1
+        sub.w   wx,d1
+        cmp.w   #48,d1
+        bgt.s   .wsnap
+        cmp.w   #-48,d1
+        blt.s   .wsnap
+        cmp.w   #24,d1
+        blt.s   .wl
+        add.w   #16,wx
+        bra.s   .wv
+.wl:    cmp.w   #-24,d1
+        bgt.s   .wv
+        sub.w   #16,wx
+        bra.s   .wv
+.wsnap: addq.w  #8,d0
+        and.w   #$fff0,d0
+        move.w  d0,wx
+.wv:    move.w  h_sg,d0
         sub.w   #125,d0
         bpl.s   .w2
         moveq   #0,d0
 .w2:    cmp.w   #ROWS*8-SCRH,d0
         ble.s   .w3
         move.w  #ROWS*8-SCRH,d0
-.w3:    move.w  d0,wy
+.w3:    move.w  d0,d1
+        sub.w   wy,d1
+        cmp.w   #32,d1
+        bgt.s   .vsnap
+        cmp.w   #-32,d1
+        blt.s   .vsnap
+        cmp.w   #12,d1
+        blt.s   .vl
+        addq.w  #8,wy
+        bra.s   .wdone
+.vl:    cmp.w   #-12,d1
+        bgt.s   .wdone
+        subq.w  #8,wy
+        bra.s   .wdone
+.vsnap: addq.w  #4,d0
+        and.w   #$fff8,d0
+        move.w  d0,wy
+.wdone:
+
+; this screen: still the right view and window? Else the picture on display is
+; copied, shifted; if that one shows another view, everything is drawn again
+        move.l  validp,a0
+        move.w  view,d0
+        cmp.w   (a0),d0
+        bne.s   .other
+        move.l  wx,d0
+        cmp.l   2(a0),d0
+        beq.s   .same
+.other: move.w  cur,d0
+        mulu    #6,d0
+        lea     valid,a1
+        add.w   d0,a1
+        move.w  view,d0
+        cmp.w   (a1),d0
+        bne.s   .fresh
+        bsr     shiftcopy
+        bra.s   .set
+.fresh: bsr     invalidate
+.set:   move.l  validp,a0
+        move.w  view,(a0)+
+        move.l  wx,(a0)
+.same:
 
 ; what each object will be in this picture, which ones must be drawn again
         bsr     prep_coins
@@ -692,74 +764,43 @@ render: move.w  cur,d0                  ; draw in the bitmap that is not display
         bsr     restore
         endc
 
-; tiles: the window in cells; only what was not already scanned for this view
-        move.w  wx,d0
-        lsr.w   #3,d0
-        and.w   #$fffe,d0               ; first column, even
-        move.w  wx,d2
-        add.w   #SCRW+15+15,d2          ; (16 more pixels are fetched when scrolled)
-        lsr.w   #3,d2
-        and.w   #$fffe,d2
-        cmp.w   #COLS,d2
-        bls.s   .c1
-        move.w  #COLS,d2
-.c1:    move.w  wy,d1
-        lsr.w   #3,d1
-        move.w  wy,d3
-        add.w   #SCRH+7,d3
-        lsr.w   #3,d3
-        cmp.w   #ROWS,d3
-        bls.s   .c3
-        move.w  #ROWS,d3
-.c3:    movem.w d0-d3,need              ; x0, y0, x1, y1 (ends excluded)
-        move.l  validp,a0               ; what this bitmap holds: view, x0, y0, x1, y1
-        move.w  view,d4
-        cmp.w   (a0),d4
-        bne     .all
-        cmp.w   6(a0),d0
-        bge     .all
-        cmp.w   2(a0),d2
-        ble     .all
-        cmp.w   8(a0),d1
-        bge     .all
-        cmp.w   4(a0),d3
-        ble     .all
-        move.w  4(a0),d3                ; rows above
-        sub.w   d1,d3
-        sub.w   d0,d2
-        lsr.w   #1,d2
+; tiles: after a copy or a new view, every cell that does not hold its tile
+        move.b  fullscan,d0
+        beq     .scanned
+        sf      fullscan
+        subq.b  #1,d0
+        bne.s   .strips
+        moveq   #0,d0
+        moveq   #0,d1
+        moveq   #WCOLS/2,d2
+        moveq   #WROWS,d3
         bsr     scan
-        movem.w need,d0-d3              ; rows below
-        move.l  validp,a0
-        move.w  8(a0),d1
-        sub.w   d1,d3
-        sub.w   d0,d2
-        lsr.w   #1,d2
+        bra     .scanned
+.strips:                                ; after a copy: only the edges that came in
+        move.w  sdx,d2
+        beq.s   .rows
+        bmi.s   .sl
+        moveq   #WCOLS,d0
+        sub.w   d2,d0
+        sub.w   d2,d0
+        bra.s   .sc
+.sl:    neg.w   d2
+        moveq   #0,d0
+.sc:    moveq   #0,d1
+        moveq   #WROWS,d3
         bsr     scan
-        movem.w need,d0-d3              ; columns on the left
-        move.l  validp,a0
-        move.w  2(a0),d2
-        sub.w   d0,d2
-        asr.w   #1,d2
-        sub.w   d1,d3
-        bsr     scan
-        movem.w need,d0-d3              ; columns on the right
-        move.l  validp,a0
-        move.w  6(a0),d0
-        sub.w   d0,d2
-        asr.w   #1,d2
-        sub.w   d1,d3
-        bsr     scan
-        bra.s   .scanned
-.all:   sub.w   d0,d2
-        lsr.w   #1,d2
-        sub.w   d1,d3
+.rows:  move.w  sdy,d3
+        beq.s   .scanned
+        bmi.s   .su
+        moveq   #WROWS,d1
+        sub.w   d3,d1
+        bra.s   .sr
+.su:    neg.w   d3
+        moveq   #0,d1
+.sr:    moveq   #0,d0
+        moveq   #WCOLS/2,d2
         bsr     scan
 .scanned:
-        move.l  validp,a0
-        move.w  view,(a0)+
-        move.l  need,(a0)+
-        move.l  need+4,(a0)+
 
 ; the coins behind the hero, the hero, the coins in front, the counter
         moveq   #0,d0
@@ -769,31 +810,242 @@ render: move.w  cur,d0                  ; draw in the bitmap that is not display
         bsr     drawcoins
         bsr     drawhud
 
-; show it: address of the window in the bitmap, pixel scroll, line skip
-.flip:  move.w  wy,d0
-        mulu    #STRIDE,d0
-        moveq   #0,d1
-        move.w  wx,d1
-        lsr.w   #4,d1
-        lsl.w   #3,d1
-        add.l   d1,d0
-        add.l   buf,d0
-        move.l  d0,flip_adr
-        move.w  wx,d1
-        and.w   #15,d1
-        move.b  d1,flip_hs
-        moveq   #(STRIDE-160)/2,d0
-        tst.w   d1
-        beq.s   .f0
-        subq.w  #4,d0                   ; the shifter reads 16 pixels more per line when scrolled
-.f0:    move.b  d0,flip_off
-        st      flip_req
+; show it: one byte of the video address, taken by the shifter at the next VBL
+.flip:  move.b  buf+1,$ffff8201.w
+        move.l  vblcount,d0
 .fw:    addq.l  #1,idle
-        tst.b   flip_req
-        bne.s   .fw
+        cmp.l   vblcount,d0
+        beq.s   .fw
         move.w  back,cur
         rts
 
+; The screen on display, copied into the other one sdx words and sdy rows of
+; cells further, with its cell map and its sprite slots. a1 = its view and window.
+shiftcopy:
+        move.w  wx,d0
+        sub.w   2(a1),d0
+        asr.w   #4,d0
+        move.w  wy,d1
+        sub.w   4(a1),d1
+        asr.w   #3,d1
+        cmp.w   #-18,d0
+        blt     invalidate
+        cmp.w   #18,d0
+        bgt     invalidate
+        cmp.w   #-22,d1
+        blt     invalidate
+        cmp.w   #22,d1
+        bgt     invalidate
+        movem.w d0-d1,sdx
+        move.b  #2,fullscan
+        move.w  d1,d2
+        muls    #8*STRIDE,d2
+        ext.l   d0
+        lsl.l   #3,d0
+        add.l   d0,d2                   ; bytes further in the source
+        move.w  cur,d3
+        lsl.w   #2,d3
+        lea     bufp,a0
+        move.l  (a0,d3.w),a0
+        move.l  buf,a1
+        move.l  #SCRSIZE,d3
+        tst.l   d2
+        bmi.s   .neg
+        add.l   d2,a0
+        sub.l   d2,d3
+        bra.s   .go
+.neg:   sub.l   d2,a1
+        add.l   d2,d3
+.go:    movem.l a5-a6,-(sp)             ; 48 bytes at a time through 12 registers
+        divu    #192,d3
+        move.l  d3,-(sp)
+        move.w  d3,d7
+        subq.w  #1,d7
+        bmi.s   .tail
+.blk:   rept    4
+        movem.l (a0)+,d0-d6/a2-a6
+        movem.l d0-d6/a2-a6,(a1)
+        lea     48(a1),a1
+        endr
+        dbra    d7,.blk
+.tail:  move.l  (sp)+,d3
+        swap    d3                      ; what is left, a multiple of 8
+        lsr.w   #2,d3
+        beq.s   .tend
+        subq.w  #1,d3
+.t:     move.l  (a0)+,(a1)+
+        dbra    d3,.t
+.tend:  movem.l (sp)+,a5-a6
+.cells: move.w  sdy,d2                  ; the cell map, the same way; $ffff where nothing came
+        muls    #WCOLS,d2
+        move.w  sdx,d3
+        add.w   d3,d3
+        add.w   d3,d2
+        lea     shown,a0
+        tst.w   cur
+        beq.s   .f0
+        lea     2*WCELLS(a0),a0
+.f0:    move.l  shownp,a1
+        move.w  #WCELLS,d3
+        tst.w   d2
+        bmi.s   .sneg
+        move.w  d2,d4
+        add.w   d4,d4
+        add.w   d4,a0
+        sub.w   d2,d3
+        bsr     .cw
+        move.w  d2,d3
+        bsr     .fw
+        bra.s   .cols
+.sneg:  neg.w   d2
+        sub.w   d2,d3
+        exg     d2,d3
+        bsr     .fw
+        move.w  d2,d3
+        bsr     .cw
+.cols:  move.w  sdx,d0                  ; the columns that came from the line below or above
+        beq.s   .slots
+        bmi.s   .left
+        add.w   d0,d0
+        moveq   #WCOLS,d1
+        sub.w   d0,d1
+        bra.s   .fill
+.left:  neg.w   d0
+        add.w   d0,d0
+        moveq   #0,d1
+.fill:  move.l  shownp,a1
+        add.w   d1,d1
+        add.w   d1,a1
+        subq.w  #1,d0
+        moveq   #WROWS-1,d2
+.fr:    move.l  a1,a0
+        move.w  d0,d1
+.fc:    move.w  #$ffff,(a0)+
+        dbra    d1,.fc
+        lea     WCOLS*2(a1),a1
+        dbra    d2,.fr
+.slots: lea     slots,a0
+        tst.w   cur
+        beq.s   .sl0
+        lea     NSLOT*SLOT(a0),a0
+.sl0:   move.l  slotp,a1
+        moveq   #NSLOT*SLOT/4-1,d0
+.sl:    move.l  (a0)+,(a1)+
+        dbra    d0,.sl
+        rts
+.cw:    move.w  d3,d4                   ; d3 words from a0 to a1
+        lsr.w   #4,d4
+        beq.s   .cw1
+        subq.w  #1,d4
+.cw8:   rept    8
+        move.l  (a0)+,(a1)+
+        endr
+        dbra    d4,.cw8
+.cw1:   and.w   #15,d3
+        subq.w  #1,d3
+        bmi.s   .cwe
+.cwl:   move.w  (a0)+,(a1)+
+        dbra    d3,.cwl
+.cwe:   rts
+.fw:    subq.w  #1,d3                   ; d3 words $ffff at a1
+        bmi.s   .fwe
+.fwl:   move.w  #$ffff,(a1)+
+        dbra    d3,.fwl
+.fwe:   rts
+
+; Nothing of this screen can be kept.
+invalidate:
+        move.b  #1,fullscan
+        move.l  shownp,a0
+        move.w  #WCELLS-1,d0
+.i:     move.w  #$ffff,(a0)+
+        dbra    d0,.i
+        move.l  slotp,a0
+        moveq   #NSLOT-1,d0
+.s:     clr.l   (a0)
+        lea     SLOT(a0),a0
+        dbra    d0,.s
+        rts
+
+; The current view: where its map is (low bytes, then high halves) and where
+; its depths are; those are unpacked row by row when a sprite needs them.
+getview:
+        move.w  view,d0
+        cmp.w   vm_view,d0
+        beq.s   .ok
+        move.w  d0,vm_view
+        mulu    #CELLS+CELLS/2,d0
+        add.l   H_MAPS(a6),d0
+        add.l   a6,d0
+        move.l  d0,vlo
+        add.l   #CELLS,d0
+        move.l  d0,vhi
+        move.w  view,d0                 ; its depths: no row unpacked yet
+        lsl.w   #2,d0
+        move.l  H_COVER(a6),a0
+        add.l   a6,a0
+        move.l  (a0,d0.w),d0
+        add.l   a6,d0
+        move.l  d0,vcov
+        lea     vrows,a0
+        moveq   #ROWS-1,d0
+.clr:   clr.b   (a0)+
+        dbra    d0,.clr
+.ok:    rts
+
+; LZ4 block: a0 = packed, a2 = its end, a1 = where to unpack. Uses d0-d2, a3.
+lz4:    moveq   #0,d0
+        move.b  (a0)+,d0                ; token: literals, match length - 4
+        move.w  d0,d1
+        lsr.w   #4,d1
+        beq.s   .match
+        cmp.w   #15,d1
+        bne.s   .lit
+.ll:    moveq   #0,d2
+        move.b  (a0)+,d2
+        add.w   d2,d1
+        cmp.b   #255,d2
+        beq.s   .ll
+.lit:   move.w  d1,d2
+        lsr.w   #3,d2
+        and.w   #7,d1
+        add.w   d1,d1
+        neg.w   d1
+        jmp     .lend(pc,d1.w)
+.lblk:  rept    8
+        move.b  (a0)+,(a1)+
+        endr
+.lend:  dbra    d2,.lblk
+.match: cmp.l   a2,a0
+        bhs.s   .end                    ; the last sequence has no match
+        moveq   #0,d2
+        move.b  1(a0),d2                ; distance, low byte first
+        lsl.w   #8,d2
+        move.b  (a0),d2
+        addq.l  #2,a0
+        move.l  a1,a3
+        sub.l   d2,a3
+        and.w   #15,d0
+        cmp.w   #15,d0
+        bne.s   .mc
+.ml:    moveq   #0,d2
+        move.b  (a0)+,d2
+        add.w   d2,d0
+        cmp.b   #255,d2
+        beq.s   .ml
+.mc:    addq.w  #4,d0
+        move.w  d0,d2
+        lsr.w   #3,d2
+        and.w   #7,d0
+        add.w   d0,d0
+        neg.w   d0
+        jmp     .mend(pc,d0.w)
+.mblk:  rept    8
+        move.b  (a3)+,(a1)+
+        endr
+.mend:  dbra    d2,.mblk
+        bra     lz4
+.end:   rts
 
 ; d0,d1 = x,z (16.16) -> d2 = column in the view, d0 = depth index 0..2047, d6 = scale
 proj:   move.l  H_SINCOS(a6),a0
@@ -981,15 +1233,24 @@ prep_coins:
         add.w   d7,d7
         lea     coin_y,a0
         move.l  (a0,d7.w),d0
-        move.w  vblcount+2,d1           ; it floats up and down, each coin in its own time
-        lsr.w   #2,d1
+        move.w  c_i,d1                  ; it floats up and down and turns, one step every
+        mulu    #5,d1                   ; 8 VBLs, each coin in its own time: they are not
+        add.w   vblcount+2,d1           ; all drawn again in the same picture
+        lsr.w   #3,d1
+        lea     c_ts,a0
+        move.w  c_i,d3
+        add.w   d3,d3
+        tst.b   fullscan                ; (not in a picture that already pays for a copy)
+        beq.s   .tnew
+        move.w  (a0,d3.w),d1
+.tnew:  move.w  d1,(a0,d3.w)
+        move.w  d1,c_t
         add.w   d7,d1
-        add.w   c_i,d1
-        and.w   #31,d1
-        cmp.w   #15,d1
+        and.w   #15,d1
+        cmp.w   #7,d1
         bls.s   .bob
-        eor.w   #31,d1
-.bob:   mulu    #500,d1
+        eor.w   #15,d1
+.bob:   mulu    #1000,d1
         add.l   d1,d0
         bsr     projy
         move.w  d0,d1
@@ -1007,9 +1268,7 @@ prep_coins:
         moveq   #0,d3
         move.b  (a0,d0.w),d3
         lsl.w   #2,d3
-        move.w  vblcount+2,d4           ; and turns
-        lsr.w   #3,d4
-        add.w   c_i,d4
+        move.w  c_t,d4
         and.w   #3,d4
         add.w   d4,d3
         lsl.w   #2,d3
@@ -1103,11 +1362,26 @@ prep_hero:
         move.w  h_size,d1
         lsl.w   #5,d1
         add.w   d1,d0
-        lsl.w   #2,d0
+        move.w  d0,d1                   ; the 4 poses of a size and side are packed together
+        lsr.w   #2,d1
+        and.w   #3,d0
+        cmp.w   spr_g,d1
+        beq.s   .have
+        move.w  d1,spr_g
+        movem.l d0/a5,-(sp)
+        lsl.w   #2,d1
         move.l  H_SPR(a6),a0
         add.l   a6,a0
-        move.l  (a0,d0.w),a0
+        move.l  4(a0,d1.w),a2
+        move.l  (a0,d1.w),a0
         add.l   a6,a0
+        add.l   a6,a2
+        lea     sprbuf,a1
+        bsr     lz4
+        movem.l (sp)+,d0/a5
+.have:  lsl.w   #2,d0
+        lea     sprbuf,a0
+        add.l   (a0,d0.w),a0
         move.w  h_sx,d0
         sub.w   4(a0),d0
         move.w  h_sy,d1
@@ -1125,13 +1399,13 @@ prep_hud:
         tst.w   hud_t
         beq.s   .none
         moveq   #1,d0
+        add.w   coins_got,d0            ; (not an address: only says what is drawn)
         move.l  d0,S_REC(a5)
         move.l  wx,S_X(a5)              ; (window x and y)
         move.w  wx,d0
-        addq.w  #5,d0
         lsr.w   #3,d0
         move.w  wx,d2
-        add.w   #55,d2
+        add.w   #47,d2
         lsr.w   #3,d2
         cmp.w   #COLS-1,d2
         bls.s   .x
@@ -1148,34 +1422,37 @@ prep_hud:
 .y:     movem.w d0-d3,S_RECT(a5)
 .none:  rts
 
-; Which slots of this bitmap must be drawn again: the hero and the counter always,
-; a coin when it changed or when something drawn again touches it.
+; Which slots of this screen must be drawn again: the hero always, a coin or the
+; counter when it changed or when something drawn again touches it.
 mark_dirty:
         lea     dirty,a2
         move.l  slotp,a3
         lea     want,a4
-        moveq   #MAXC-1,d7
+        moveq   #NSLOT-1,d7
 .c:     moveq   #0,d0
         move.l  S_REC(a3),d1
         cmp.l   S_REC(a4),d1
         bne.s   .d1
         tst.l   d1
         beq.s   .d0                     ; not there, not wanted
-        tst.b   vchg
-        bne.s   .d1
         move.l  S_X(a3),d1
         cmp.l   S_X(a4),d1
+        bne.s   .d1
+        move.l  S_RECT(a3),d1           ; same place, but more or less of it in the window
+        cmp.l   S_RECT(a4),d1
+        bne.s   .d1
+        move.l  S_RECT+4(a3),d1
+        cmp.l   S_RECT+4(a4),d1
         beq.s   .d0
 .d1:    moveq   #1,d0
 .d0:    move.b  d0,(a2)+
         lea     SLOT(a3),a3
         lea     SLOT(a4),a4
         dbra    d7,.c
-        move.b  #1,(a2)+
-        move.b  #1,(a2)+
+        move.b  #1,dirty+MAXC
         move.l  slotp,a3
         lea     dirty,a2
-        moveq   #MAXC-1,d7
+        moveq   #NSLOT-1,d7
 .k:     tst.b   (a2)
         bne.s   .kn
         tst.l   S_REC(a3)
@@ -1235,11 +1512,11 @@ restore:
         beq.s   .n
         clr.l   S_REC(a3)
         movem.w S_RECT(a3),d0-d3
-        cmp.w   d0,d2
-        blt.s   .n
+        bsr     winclip
+        bmi.s   .n
         movem.l d7/a2-a3,-(sp)
         move.w  d1,d4
-        mulu    #COLS,d4
+        mulu    #WCOLS,d4
         add.w   d0,d4
         add.w   d4,d4
         move.l  shownp,a1
@@ -1251,7 +1528,7 @@ restore:
         move.w  d2,d4
 .sc:    move.w  #$ffff,(a2)+            ; "not the tile of the map": scan draws it
         dbra    d4,.sc
-        lea     COLS*2(a1),a1
+        lea     WCOLS*2(a1),a1
         dbra    d6,.sr
         add.w   d0,d2                   ; scan takes whole pairs of columns
         and.w   #$fffe,d0
@@ -1264,6 +1541,37 @@ restore:
         movem.l (sp)+,d7/a2-a3
 .n:     lea     SLOT(a3),a3
         dbra    d7,.l
+        rts
+
+; d0-d3 = block of cells of the view -> of the screen; N set if none is on it. Uses d4.
+winclip:
+        move.w  wx,d4
+        lsr.w   #3,d4
+        sub.w   d4,d0
+        sub.w   d4,d2
+        move.w  wy,d4
+        lsr.w   #3,d4
+        sub.w   d4,d1
+        sub.w   d4,d3
+        tst.w   d0
+        bpl.s   .a
+        moveq   #0,d0
+.a:     tst.w   d1
+        bpl.s   .b
+        moveq   #0,d1
+.b:     cmp.w   #WCOLS-1,d2
+        ble.s   .c
+        moveq   #WCOLS-1,d2
+.c:     cmp.w   #WROWS-1,d3
+        ble.s   .d
+        moveq   #WROWS-1,d3
+.d:     cmp.w   d0,d2
+        blt.s   .none
+        cmp.w   d1,d3
+        blt.s   .none
+        moveq   #0,d4
+        rts
+.none:  moveq   #-1,d4
         rts
 
 ; a5 = wanted slot: copied to the bitmap's slot; a0 = record, d0,d1 = pixel
@@ -1347,20 +1655,15 @@ drawhud:
         lea     want+US,a5
         tst.l   S_REC(a5)
         beq.s   .e
+        tst.b   dirty+MAXC+1
+        beq.s   .e
         bsr     putslot
-        moveq   #0,d0                   ; coin, found, /, total
-        moveq   #5,d1
+        moveq   #0,d0                   ; the coin, then "found / total": both at a multiple
+        moveq   #0,d1                   ; of 16 pixels, drawn without any shift
         bsr.s   .one
         move.w  coins_got,d0
         addq.w  #1,d0
-        moveq   #23,d1
-        bsr.s   .one
-        moveq   #11,d0
-        moveq   #31,d1
-        bsr.s   .one
-        move.w  ncoins,d0
-        addq.w  #1,d0
-        moveq   #39,d1
+        moveq   #16,d1
 .one:   lsl.w   #2,d0
         move.l  H_HUD(a6),a0
         add.l   a6,a0
@@ -1368,7 +1671,6 @@ drawhud:
         add.l   a6,a0
         move.w  d1,d0
         add.w   wx,d0
-        sub.w   4(a0),d0
         move.w  wy,d1
         addq.w  #4,d1
         sub.w   6(a0),d1
@@ -1384,8 +1686,8 @@ rect_init:
         rts
 ; a1 = block of cells, extended to hold the sprite a0 at pixel d0,d1 (all kept)
 rect_add:
-        movem.l d0-d3,-(sp)
-        move.w  (a0),d2                 ; words wide: one more is touched by the shift
+        movem.l d0-d4,-(sp)
+        move.w  (a0),d2
         lsl.w   #4,d2
         add.w   d0,d2
         subq.w  #1,d2                   ; last pixel column
@@ -1396,19 +1698,29 @@ rect_add:
         asr.w   #3,d1
         asr.w   #3,d2
         asr.w   #3,d3
-        tst.w   d0
-        bpl.s   .a
-        moveq   #0,d0
-.a:     tst.w   d1
-        bpl.s   .b
-        moveq   #0,d1
-.b:     cmp.w   #COLS-1,d2
-        ble.s   .c
-        move.w  #COLS-1,d2
-.c:     cmp.w   #ROWS-1,d3
+        move.w  wx,d4                   ; only what is in the window
+        lsr.w   #3,d4
+        cmp.w   d4,d0
+        bge.s   .a
+        move.w  d4,d0
+.a:     add.w   #WCOLS-1,d4
+        cmp.w   d4,d2
+        ble.s   .b
+        move.w  d4,d2
+.b:     move.w  wy,d4
+        lsr.w   #3,d4
+        cmp.w   d4,d1
+        bge.s   .c
+        move.w  d4,d1
+.c:     add.w   #WROWS-1,d4
+        cmp.w   d4,d3
         ble.s   .d
-        move.w  #ROWS-1,d3
-.d:     cmp.w   (a1),d0
+        move.w  d4,d3
+.d:     cmp.w   d0,d2
+        blt.s   .h
+        cmp.w   d1,d3
+        blt.s   .h
+        cmp.w   (a1),d0
         bge.s   .e
         move.w  d0,(a1)
 .e:     cmp.w   2(a1),d1
@@ -1420,7 +1732,7 @@ rect_add:
 .g:     cmp.w   6(a1),d3
         ble.s   .h
         move.w  d3,6(a1)
-.h:     movem.l (sp)+,d0-d3
+.h:     movem.l (sp)+,d0-d4
         rts
 
 ; Scenery nearer than the object just drawn: put those tiles back over it.
@@ -1436,19 +1748,21 @@ occlude:
         move.w  6(a0),d3
         cmp.w   d0,d2
         blt     .oend
-        bsr     mapptr
-        move.l  a0,a2                   ; map of the view
-        move.l  H_COVER(a6),a4
-        add.l   a6,a4
-        move.w  view,d4
-        mulu    #CELLS,d4
-        add.l   d4,a4                   ; depths of the view
+        bsr     needrows
+        move.l  vlo,a2                  ; map of the view
+        lea     vcover,a4               ; its depths
         move.w  d1,d4
         mulu    #COLS,d4
         add.w   d0,d4                   ; first cell
         sub.w   d0,d2                   ; columns - 1
         sub.w   d1,d3                   ; rows - 1
-        move.w  d0,d5                   ; first column
+        move.w  d0,d5                   ; first column, on the screen
+        move.w  wx,d6
+        lsr.w   #3,d6
+        sub.w   d6,d5
+        move.w  wy,d6
+        lsr.w   #3,d6
+        sub.w   d6,d1
         move.l  buf,a5
         mulu    #8*STRIDE,d1
         add.l   d1,a5                   ; bitmap line of the row
@@ -1460,9 +1774,16 @@ occlude:
 .ocol:  cmp.b   (a4,d4.w),d7            ; hero depth - margin > cell depth: hidden
         bls.s   .onext
         move.w  d4,d0
-        add.w   d0,d0
+        lsr.w   #1,d0
+        move.l  vhi,a0
         moveq   #0,d1
-        move.w  (a2,d0.w),d1
+        move.b  (a0,d0.w),d1
+        btst    #0,d4
+        bne.s   .odd
+        lsr.b   #4,d1
+.odd:   and.w   #15,d1
+        lsl.w   #8,d1
+        move.b  (a2,d4.w),d1
         lsl.l   #5,d1
         lea     (a3,d1.l),a0            ; tile
         move.w  d5,d0
@@ -1494,21 +1815,73 @@ occlude:
         dbra    d3,.orow
 .oend:  rts
 
-; Tiles: draws the cells of a block whose tile number is not the one already there.
-; d0 = first column (even), d1 = first row, d2 = pairs of columns, d3 = rows.
+; Rows d1 to d3 of the depths of the view: unpacked into vcover if not yet there.
+; A row is packed as: n < 128: n + 1 bytes follow; else the next byte, n - 126 times.
+needrows:
+        movem.l d0-d5/a0-a2,-(sp)
+        lea     vrows,a2
+.row:   tst.b   (a2,d1.w)
+        bne.s   .next
+        st      (a2,d1.w)
+        move.l  vcov,a0
+        move.w  d1,d0
+        add.w   d0,d0
+        add.w   (a0,d0.w),a0            ; the row, packed
+        move.w  d1,d0
+        mulu    #COLS,d0
+        lea     vcover,a1
+        add.l   d0,a1
+        moveq   #COLS,d0                ; bytes left
+.u:     moveq   #0,d4
+        move.b  (a0)+,d4
+        bmi.s   .run
+        sub.w   d4,d0
+        subq.w  #1,d0
+.lit:   move.b  (a0)+,(a1)+
+        dbra    d4,.lit
+        bra.s   .chk
+.run:   sub.w   #127,d4
+        sub.w   d4,d0
+        subq.w  #1,d0
+        move.b  (a0)+,d5
+.rl:    move.b  d5,(a1)+
+        dbra    d4,.rl
+.chk:   tst.w   d0
+        bgt.s   .u
+.next:  addq.w  #1,d1
+        cmp.w   d3,d1
+        ble.s   .row
+        movem.l (sp)+,d0-d5/a0-a2
+        rts
+
+; Tiles: draws the cells of a block of the screen whose tile number is not the one
+; already there. d0 = first column (even), d1 = first row, d2 = pairs of columns, d3 = rows.
 scan:   tst.w   d2
         ble     .none
         tst.w   d3
         ble     .none
-        move.w  d1,d4
+        move.l  a6,-(sp)
+        move.l  H_TILES(a6),a3
+        add.l   a6,a3
+        move.w  wy,d4
+        lsr.w   #3,d4
+        add.w   d1,d4
         mulu    #COLS,d4
+        move.w  wx,d5
+        lsr.w   #3,d5
+        add.w   d0,d5
+        add.w   d5,d4                   ; cell of the view (even)
+        move.l  vlo,a2
+        add.w   d4,a2
+        lsr.w   #1,d4
+        move.l  vhi,a5
+        add.w   d4,a5
+        move.w  d1,d4
+        mulu    #WCOLS,d4
         add.w   d0,d4
-        add.l   d4,d4                   ; offset in a map
-        bsr     mapptr
-        move.l  a0,a2
-        add.l   d4,a2
+        add.w   d4,d4
         move.l  shownp,a4
-        add.l   d4,a4
+        add.w   d4,a4
         move.l  buf,a1
         mulu    #8*STRIDE,d1
         add.l   d1,a1
@@ -1519,83 +1892,108 @@ scan:   tst.w   d2
         move.w  d2,d4
         lsl.w   #3,d4
         neg.w   d4
-        add.w   #8*STRIDE,d4            ; bitmap: to the next row of cells
-        move.w  #COLS,d0
+        add.w   #8*STRIDE,d4            ; screen: to the next row of cells
+        move.w  #COLS/2,d0
+        sub.w   d2,d0
+        move.w  d0,-(sp)                ; map, high halves: to the next row
+        add.w   d0,d0
+        move.w  d0,-(sp)                ; map, low bytes
+        moveq   #WCOLS,d0
         sub.w   d2,d0
         sub.w   d2,d0
         add.w   d0,d0
-        move.w  d0,a5                   ; maps: to the next row
+        move.w  d0,a6                   ; cells of the screen: to the next row
         move.w  d3,d5
         subq.w  #1,d5
         subq.w  #1,d6
         move.w  d6,-(sp)
-        move.l  H_TILES(a6),a3
-        add.l   a6,a3
 .row:   move.w  (sp),d6
 .pair:  TILE    0
         TILE    1
         addq.l  #8,a1
         dbra    d6,.pair
         add.w   d4,a1
-        add.w   a5,a2
-        add.w   a5,a4
+        add.w   2(sp),a2
+        add.w   4(sp),a5
+        add.w   a6,a4
         dbra    d5,.row
-        addq.l  #2,sp
+        addq.l  #6,sp
+        move.l  (sp)+,a6
 .none:  rts
 
-; a0 = map of the current view
-mapptr: move.l  H_MAPS(a6),a0
-        add.l   a6,a0
-        move.l  d0,-(sp)
-        move.w  view,d0
-        mulu    #CELLS*2,d0
-        add.l   d0,a0
-        move.l  (sp)+,d0
-        rts
-
-; a0 = record, d0,d1 = top left pixel in the view -> a0 = rows, a1 = bitmap, d7 = shift,
-; d5 = rows - 1, d4 = words - 1, d3 = line skip. Z set if nothing to draw.
-sprset: move.w  d0,d7
+; a0 = record, d0,d1 = top left pixel in the view, d6 = bytes per 16-pixel column
+; (10: mask and 4 bitplanes, 2: mask only). Cuts what is above and below the
+; screen. -> d0 = 0 nothing to draw, 1 all of it is on the screen, 2 it sticks
+; out left or right (d2 = first word of the line, may be negative);
+; a0 = rows, a1 = screen, d7 = shift, d5 = rows - 1, d4 = words - 1, d3 = line skip.
+sprset: sub.w   wx,d0
+        sub.w   wy,d1
+        move.w  d0,d7
         and.w   #15,d7
         asr.w   #4,d0
-        bmi.s   .out
-        cmp.w   #COLS/2-4,d0
-        bgt.s   .out
-        cmp.w   #-GUARD,d1
-        blt.s   .out
-        cmp.w   #ROWS*8,d1
-        bgt.s   .out
-        lsl.w   #3,d0
-        muls    #STRIDE,d1
-        move.l  buf,a1
-        add.l   d1,a1
-        add.w   d0,a1
         move.w  (a0)+,d4
         move.w  (a0)+,d5
         addq.l  #4,a0
+        sub.w   cliprows,d5             ; rows not drawn at the bottom (hero in water)
+        ble.s   .out
+        tst.w   d1
+        bpl.s   .top
+        add.w   d1,d5                   ; rows above the screen
+        ble.s   .out
+        neg.w   d1
+        mulu    d4,d1
+        mulu    d6,d1
+        add.l   d1,a0
+        moveq   #0,d1
+.top:   move.w  #SCRH,d2
+        sub.w   d1,d2
+        ble.s   .out
+        cmp.w   d2,d5
+        ble.s   .bot
+        move.w  d2,d5                   ; rows below the screen
+.bot:   move.w  d0,d2
+        add.w   d4,d2                   ; the word after its last one (touched when shifted)
+        blt.s   .out
+        cmp.w   #SCRW/16,d0
+        bge.s   .out
+        mulu    #STRIDE,d1
+        move.l  buf,a1
+        add.l   d1,a1
+        move.w  d0,d1
+        asl.w   #3,d1
+        add.w   d1,a1
         move.w  d4,d3
         lsl.w   #3,d3
         neg.w   d3
         add.w   #STRIDE,d3
         subq.w  #1,d4
         subq.w  #1,d5
-        sub.w   cliprows,d5             ; rows not drawn at the bottom (hero in water)
-        bmi.s   .out
+        tst.w   d0
+        bmi.s   .clip
+        cmp.w   #SCRW/16-1,d2
+        bgt.s   .clip
         moveq   #1,d0
+        rts
+.clip:  move.w  d0,d2
+        moveq   #2,d0
         rts
 .out:   moveq   #0,d0
         rts
 
-        ifnd    NOBLIT
-; Masked 16-colour sprite at any pixel, with the STE's BLiTTER. A record holds,
-; per row and per 16-pixel column, a mask word and 4 bitplane words: the source
-; goes 10 bytes forward to stay in the same plane. Per bitplane, one job ANDs the
-; mask into the bitmap and one ORs the picture; SKEW shifts, the ENDMASKs keep
-; what is left and right of the sprite. HOG mode: the CPU waits (2 400 cycles at most).
-sprite: bsr     sprset
-        beq.s   .end
-        moveq   #10,d6
-        bsr.s   blitset
+; Masked 16-colour sprite at any pixel. A record holds, per row and per 16-pixel
+; column, a mask word and 4 bitplane words.
+sprite: moveq   #10,d6
+        bsr     sprset
+        beq     sprend
+        subq.w  #1,d0
+        bne     sprclip
+        tst.b   blit
+        beq     cpuspr
+; STE: with the BLiTTER. The source goes 10 bytes forward to stay in the same
+; plane. Per bitplane, one job ANDs the mask into the screen and one ORs the
+; picture; SKEW shifts, the ENDMASKs keep what is left and right of the sprite.
+; HOG mode: the CPU waits (2 400 cycles at most).
+        bsr     blitset
         lea     2(a0),a3                ; first bitplane
         moveq   #3,d2
 .plane: move.l  a0,$ffff8a24.w          ; source: the mask
@@ -1611,12 +2009,16 @@ sprite: bsr     sprset
         addq.l  #2,a3
         addq.l  #2,a1
         dbra    d2,.plane
-.end:   rts
+sprend: rts
 
 ; Shadow: mask only (a black checkerboard), ANDed into the 4 bitplanes
-shadow: bsr     sprset
-        beq.s   .end
-        moveq   #2,d6
+shadow: moveq   #2,d6
+        bsr     sprset
+        beq.s   sprend
+        subq.w  #1,d0
+        bne     sprclip
+        tst.b   blit
+        beq     cpushad
         bsr.s   blitset
         move.b  #1,$ffff8a3b.w          ; S AND D
         moveq   #3,d2
@@ -1626,7 +2028,7 @@ shadow: bsr     sprset
         move.b  #$c0,$ffff8a3c.w
         addq.l  #2,a1
         dbra    d2,.plane
-.end:   rts
+        rts
 
 ; Everything that is the same for all the jobs of a sprite: after sprset, d6 =
 ; bytes from a source word to the next. Gives d5 = lines, a2 = Y count register.
@@ -1662,12 +2064,10 @@ blitset:
         move.b  d7,$ffff8a3d.w          ; SKEW, NFSR
         rts
 
-        else
-; Masked 16-colour sprite at any pixel: per 16-pixel column, a mask word and
-; 4 bitplane words, rotated into two screen words.
-sprite: bsr     sprset
-        beq     .end
-        moveq   #-1,d6
+; ST: with the 68000. Each mask and bitplane word is rotated into two screen words.
+cpuspr: moveq   #-1,d6
+        tst.w   d7
+        beq     .row0
 .row:   move.w  d4,d2
 .col:   move.w  (a0)+,d0
         cmp.w   d6,d0                   ; nothing in this column: skip it
@@ -1701,11 +2101,21 @@ sprite: bsr     sprset
         dbra    d2,.col
 .next:  add.w   d3,a1
         dbra    d5,.row
-.end:   rts
+        rts
+.row0:  move.w  d4,d2                   ; at a multiple of 16 pixels: nothing to rotate
+.col0:  move.w  (a0)+,d0
+        rept    4
+        move.w  (a1),d1
+        and.w   d0,d1
+        or.w    (a0)+,d1
+        move.w  d1,(a1)+
+        endr
+        dbra    d2,.col0
+        add.w   d3,a1
+        dbra    d5,.row0
+        rts
 
-; Shadow: mask only (a black checkerboard)
-shadow: bsr     sprset
-        beq.s   .end
+cpushad:
         moveq   #-1,d6
 .row:   move.w  d4,d2
 .col:   move.w  (a0)+,d0
@@ -1725,9 +2135,65 @@ shadow: bsr     sprset
         dbra    d2,.col
         add.w   d3,a1
         dbra    d5,.row
-.end:   rts
+        rts
 
-        endc
+; A sprite or a shadow that sticks out of the screen, left or right: each of the
+; two screen words of a column is written only if it is one of the 20 of the line.
+; d2 = first word of the line (after sprset), d6 = 10 or 2.
+CLIPPL  macro
+        moveq   #0,d0
+        move.w  (a0)+,d0
+        swap    d0
+        lsr.l   d7,d0
+        move.w  a3,d1
+        cmp.w   #SCRW/16,d1
+        bhs.s   .l\@
+        swap    d0
+        or.w    d0,\1(a1)
+        swap    d0
+.l\@:   addq.w  #1,d1
+        cmp.w   #SCRW/16,d1
+        bhs.s   .r\@
+        or.w    d0,8+\1(a1)
+.r\@:
+        endm
+
+sprclip:
+        move.w  d2,a2
+.row:   move.w  d4,d2
+        move.w  a2,a3                   ; word of the line
+.col:   move.w  (a0)+,d0
+        swap    d0
+        move.w  #$ffff,d0
+        ror.l   d7,d0                   ; mask over two words
+        move.w  a3,d1
+        cmp.w   #SCRW/16,d1
+        bhs.s   .nol
+        swap    d0
+        and.w   d0,(a1)
+        and.w   d0,2(a1)
+        and.w   d0,4(a1)
+        and.w   d0,6(a1)
+        swap    d0
+.nol:   addq.w  #1,d1
+        cmp.w   #SCRW/16,d1
+        bhs.s   .nor
+        and.w   d0,8(a1)
+        and.w   d0,10(a1)
+        and.w   d0,12(a1)
+        and.w   d0,14(a1)
+.nor:   cmp.w   #2,d6
+        beq     .mask
+        CLIPPL  0
+        CLIPPL  2
+        CLIPPL  4
+        CLIPPL  6
+.mask:  addq.l  #8,a1
+        addq.w  #1,a3
+        dbra    d2,.col
+        add.w   d3,a1
+        dbra    d5,.row
+        rts
 
 ; ---- text ------------------------------------------------------------------------
 print:  move.l  (sp)+,a0
@@ -1776,7 +2242,7 @@ ikbd_on:  dc.b  $08
 msg_title:
         dc.b    27,"E",27,"f","BXWORLD "
         VERSION
-        dc.b    " - a BX3D-style world, STE",13,10,10
+        dc.b    " - a BX3D-style world, 1 MB",13,10,10
         dc.b    "The island is pre-rendered from 32",13,10
         dc.b    "camera angles and stored as 8x8 tiles.",13,10,10
         dc.b    "Arrows / joystick   walk",13,10
@@ -1790,8 +2256,8 @@ msg_title:
 msg_ste:
         dc.b    "BXWORLD "
         VERSION
-        dc.b    " needs an STE or Mega STE",13,10
-        dc.b    "with a colour monitor.",13,10,0
+        dc.b    " needs an ST, STE or",13,10
+        dc.b    "Mega STE with a colour monitor.",13,10,0
 msg_end1:
         dc.b    27,"E","BXWORLD "
         VERSION
@@ -1850,8 +2316,14 @@ h_clip:    ds.w 1
 h_depth:   ds.w 1
 ncoins:    ds.w 1
 validp:    ds.l 1
-valid:     ds.w 2*5                     ; per bitmap: view, then the block of cells scanned for it
-need:      ds.w 4
+valid:     ds.w 2*3                     ; per screen: view, window x and y
+sdx:       ds.w 1                       ; shifted copy: words, rows of cells
+sdy:       ds.w 1
+vm_view:   ds.w 1                       ; view of vlo, vhi, vcov
+vcov:      ds.l 1                       ; its depths, packed: 50 words (where each row is), the rows
+vlo:       ds.l 1                       ; its map: low bytes of the tile numbers,
+vhi:       ds.l 1                       ;   high halves (two cells per byte)
+spr_g:     ds.w 1                       ; group of hero sprites unpacked in sprbuf
 c_view:    ds.w 1
 hud_t:     ds.w 1
 c_sxs:     ds.w MAXC                    ; coins in the current view: column, depth index, scale
@@ -1863,6 +2335,8 @@ coin_y:    ds.l MAXC
 coins_got: ds.w 1
 c_pass:    ds.w 1
 c_i:       ds.w 1
+c_t:       ds.w 1
+c_ts:      ds.w MAXC
 c_sx:      ds.w 1
 c_vi:      ds.w 1
 o_depth:   ds.w 1
@@ -1893,11 +2367,17 @@ pkt_joy:   ds.b 1
 keys:      ds.b 128
 coin_on:   ds.b MAXC
 dirty:     ds.b NSLOT
-vchg:      ds.b 1
+fullscan:  ds.b 1
+vrows:     ds.b ROWS                    ; rows of the depths unpacked in vcover
+blit:      ds.b 1                       ; STE: the BLiTTER draws the sprites
            even
 numbuf:    ds.b 12
-shown:     ds.w 2*CELLS                 ; tile number drawn in each cell of each bitmap
-bitmap0:   ds.b (ROWS*8+GUARD)*STRIDE      ; spare lines above; those below are bitmap1's
-bitmap1:   ds.b (ROWS*8+2*GUARD)*STRIDE+16
-           ds.l 1024
+; Two screens exactly 64 KB apart; what lies between them is used for the rest.
+scr0:      ds.b SCRSIZE+256
+vcover:    ds.b CELLS                   ; depths of the current view
+sprbuf:    ds.b 8192                    ; the 4 poses of the hero for one size and side
+shown:     ds.w 2*WCELLS                ; tile number drawn in each cell of each screen
+           ds.b $10000-(SCRSIZE+256)-CELLS-8192-WCELLS*4   ; (the stack: 16 288 bytes)
 stack_top:
+scr1:      ds.b SCRSIZE+256
+bss_end:

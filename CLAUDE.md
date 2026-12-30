@@ -85,6 +85,7 @@ sh scripts/smoke-test.sh                # proves the chain: vasm -> Hatari -> TO
 | Hatari ACSI hard-disk image + bench | `tools/mkacsi.py`, `tools/acsi_bench.py` | MBR + FAT16 1 KB clusters; counters through the control socket (docs/11) |
 | Pre-rendered 3D as tiles (BX3D idea) | `tools/bx3d_render.py`, `tools/bx3d_pack.py`, `examples/bx3d/` | lit object -> frames -> 16 colours + shared 8x8 tile library + maps; `movep.l` player (docs/21) |
 | Pre-rendered world with a scrolling window (STE) | `examples/bx3d-world/` | 32 views as tiles, hardware scrolling, hero and coins projected by tables, depth per cell, BLiTTER sprites; scripted test with a dump (docs/21) |
+| The same world on a 1 MB ST or STE (this branch) | `examples/bx3d-world/` | no hardware scrolling: two screens 64 KB apart, shifted copy + strips of tiles, 12-bit maps, depths packed per row, LZ4 hero poses, CPU or BLiTTER sprites (docs/21 part 4) |
 | Files on SD card / DOS partition | `mtools` | `mcopy -bspm`, `MTOOLS_SKIP_CHECK=1` |
 
 ## Typical workflows

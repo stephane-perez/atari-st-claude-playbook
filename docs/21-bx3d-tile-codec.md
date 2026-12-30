@@ -384,3 +384,107 @@ him 11 000, everything else 27 000.
 - STF, and 1 MB (see the measurements above).
 - Sound beyond a beep, more than one height per place (bridges, caves), enemies.
 - The camera turns in 3.2 VBLs per picture: tiles are drawn one by one with `movep.l`.
+
+## 4. The same world on a 1 MB ST (`examples/bx3d-world` on the branch `claude/bx3d-world-1mb`)
+
+On this branch `examples/bx3d-world` is another engine for the same island, the same rules and
+the same demo route: it fits a 1040 STF. **Everything below is measured in Hatari 2.4.1 only;
+no real machine has run it.** Version shown on screen: 0.1.0.
+
+### What changed, and why
+
+| STE version (part 3) | 1 MB version | Why |
+|---|---|---|
+| two bitmaps of 768 x 400 (424 KB), hardware scrolling | two plain 32 000-byte screens; the window is 40 x 25 tiles of the view | the bitmaps alone were 45 % of a 1 MB machine, and an STF cannot scroll |
+| window follows the hero pixel by pixel | steps of 16 pixels (x) and 8 lines (y), with hysteresis | a whole word and a whole tile row: the copy needs no shift |
+| video base + video counter in the VBL | one write to `$FFFF8201` | the screens are exactly 64 KB apart and aligned on 256 bytes: only the high byte differs, so the flip cannot be caught half written |
+| maps: a word per cell (307 KB) | 12 bits per cell: a table of low bytes + a table of high halves (230 KB) | still read directly, cell by cell; the limit is 4 096 tiles |
+| depths per cell, raw (154 KB) | packed per row, run lengths (73 KB) | a row is unpacked only when a sprite stands on it |
+| hero: 413 KB of masks and planes | LZ4, in groups of the 4 poses of one size and direction (184 KB); one group unpacked at a time (7 KB at most) | walking changes the pose, not the group |
+| 8 192 tiles | 4 096 tiles, ST palette (8 levels) | 21.2 dB instead of 22.2 dB against the dithered source |
+| BLiTTER sprites, CPU fall-back | CPU sprites, BLiTTER when `_MCH` says STE or Mega STE | |
+
+The space between the two screens holds the rest of the bss (depths of the view, the unpacked
+hero group, the two maps of what each screen shows) and the stack, so the 64 KB spacing costs
+nothing.
+
+### A picture
+
+1. The wanted window (view, wx, wy) is compared with what the back screen shows.
+   - Same view, moved by a step: **shifted copy** from the front screen, 48 bytes at a time with
+     `movem.l` through 12 registers (about 100 000 cycles for 32 000 bytes), the map of shown
+     tiles shifted the same way, then only the strip that came in is compared with the view and
+     drawn (`movep.l`, as in part 2).
+   - Other view: every cell is marked unknown, and the whole window is compared and drawn.
+   - Since there are two screens, a step is paid twice: once per screen.
+2. Sprites as in part 3 (slots, restore by redrawing the tiles, depth test per cell), clipped
+   to the window: rows by counting, columns by a per-word test in a separate, slower routine
+   used only when the sprite sticks out.
+3. The counter is one sprite ("3/8", pre-rendered for every count) at a multiple of 16 pixels:
+   no shift, and it is drawn again only when something touched it. Coins animate every 8 VBLs,
+   not all in the same picture, and never in a picture that pays for a copy.
+
+### Memory (1 MB ST, TOS 1.04, bare: the TPA starts at `$A960`, about 970 KB free)
+
+| | bytes |
+|---|---|
+| code | 9 328 |
+| `WORLD.BIN` (in the data section) | 712 374 |
+| - maps of the 32 views | 230 400 |
+| - hero, LZ4 | 183 932 |
+| - tiles | 131 072 |
+| - depths, packed per row | 73 096 |
+| - height map | 65 536 |
+| - coins, shadows, counter, tables | 28 338 |
+| bss (two screens + what lies between them) | 99 192 |
+| **in memory** | **820 894** |
+
+About 150 KB stay free on a bare machine. On disk: 722 097 bytes; packed by UPX (NRV)
+435 024 bytes, on a 720 KB floppy image.
+
+### Measurements (scripted test build, pictures / VBLs)
+
+| | ST, TOS 1.04, 1 MB | STE, TOS 1.62, 1 MB |
+|---|---|---|
+| demo (858 game steps) | 460 / 903 | 500 / 897 |
+| standing still, 300 steps | 300 / 301 | |
+| walking right, 300 steps | 263 / 301 | 274 / 301 |
+| walking down, 300 steps | 271 / 301 | |
+| turning the camera, 33 views | 50 / 191 | 50 / 186 |
+
+Mega STE (TOS 2.06, 1 MB, 8 MHz): demo 501 / 896. STE with `-DNOBLIT`: 458 / 903. In every
+demo run the hero ends on the coordinates planned by `route.py`, with the 8 coins.
+
+- A still picture costs about 113 000 cycles on the ST: the 68000 sprite of the hero is most of
+  it. It still fits in one VBL (160 256 cycles).
+- A step of the window costs one more VBL, twice (once per screen): walking is 50 pictures a
+  second with a stutter of two pictures every 16 pixels.
+- A camera angle takes 4 to 5 VBLs, as in part 3 (1 000 tiles drawn one by one): about 10 views
+  a second. The demo is slower than on the STE version (728 / 859) mostly for that reason.
+- The release build was run with the keyboard (`D`, then a key at the end) on: ST TOS 1.04,
+  ST with TOS 2.06, STE TOS 1.62 (1 MB each, GEMDOS drive); ST TOS 1.00 and 1.04 from the AUTO
+  folder of a floppy image with the UPX-packed program. Each showed the end screen (8 coins)
+  and came back to the desktop. (Hatari's GEMDOS drive needs TOS 1.04: TOS 1.00 is tested from
+  the floppy only.)
+
+### Lessons
+
+1. **Measure each layer alone.** Switches (`-DNOHUD -DNOCOIN -DNOSPR -DNOOCC -DNOREST`) showed
+   that the counter (four shifted sprites redrawn at every picture) and the coins cost as much
+   as the hero: 256 pictures for 301 VBLs standing still, 300 after making them lazy.
+2. **LZ4 of a whole view at each camera angle was the wrong grain**: about 200 000 cycles for the
+   map and 116 000 for the depths, when a sprite needs 3 or 4 rows of depths. Formats that can be
+   read in place (12-bit maps) or unpacked by rows cost a little more room and no time.
+3. After a shifted copy, comparing the 1 000 cells again costs 30 000 cycles for nothing; the
+   cells that came in are known.
+4. `divu` leaves quotient and remainder in the same register: the copy loop that used `d3` for
+   both the count and the scratch registers of `movem` crashed with an address error. Seen at
+   once in `hatari.log`, not on the screen.
+
+### Not done
+
+- Any real machine.
+- The stutter at each window step: copying less (a status bar, a smaller window) or spreading
+  the copy over two pictures were not tried.
+- More tiles: 4 096 is the limit of the 12-bit maps, not of the machine (about 150 KB free).
+- 520 ST: the data alone are 712 KB.

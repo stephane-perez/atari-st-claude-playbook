@@ -45,7 +45,7 @@ class G:
     def step(s, stick, jump, cam=0):
         s.keys.append((STICK[stick] if stick is not None else '') + ('j' if jump else '') + {0: '', -1: '1', 1: '2'}[cam] or '-'); s.t += 1
         if s.cool: s.cool -= 1
-        elif cam: s.view = (s.view + cam) & 31; s.cool = 3
+        elif cam: s.view = (s.view + cam) & 31; s.cool = 4
         blocked = None
         if stick is not None:
             h = (s.view + 16 - stick) & 31

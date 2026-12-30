@@ -1,14 +1,15 @@
-# BXWORLD (docs/21): a BX3D-style world for the STE. Renders the island, packs it,
-# plans the demo route, assembles the engine.
-#   make -C examples/bx3d-world          -> build/bx3d-world/BXWORLD.PRG (about 1.2 MB)
-#   make -C examples/bx3d-world test     -> plays the demo in Hatari (needs tos/TOS162.IMG)
-# Needs a C compiler with OpenMP, Python 3 with numpy and Pillow, vasm.
+# BXWORLD (docs/21, part 4): a BX3D-style world for a 1 MB ST or STE (branch "1 MB";
+# the 2 MB STE version with hardware scrolling is on the main line).
+# Renders the island, packs it, plans the demo route, assembles the engine.
+#   make -C examples/bx3d-world          -> build/bx3d-lite/BXWORLD.PRG (about 720 KB)
+#   make -C examples/bx3d-world test     -> plays the demo in Hatari (needs tos/TOS104.IMG)
+#   make -C examples/bx3d-world floppy   -> BXWORLD.ST, the program packed by UPX
+# Needs a C compiler with OpenMP, Python 3 with numpy, Pillow and lz4, vasm.
 ROOT  ?= ../..
 VASM  ?= $(ROOT)/.tools/vasm/vasmm68k_mot
-OUT   ?= $(ROOT)/build/bx3d-world
-# tiles in the library: 8192 runs on a 2 MB STE with room to spare; 16384 is a little
-# sharper and needs 262 KB more (it still starts on a bare 2 MB machine, 35 KB to spare)
-TILES ?= 8192
+OUT   ?= $(ROOT)/build/bx3d-lite
+# tiles in the library (32 bytes each); the rest of the 1 MB budget is in docs/21
+TILES ?= 4096
 CC    ?= cc
 
 all: $(OUT)/BXWORLD.PRG
@@ -22,7 +23,7 @@ $(OUT)/views.rgb: $(OUT)/render
 	$(OUT)/render $(OUT)
 
 $(OUT)/WORLD.BIN: $(OUT)/views.rgb pack_world.py scene.h $(ROOT)/tools/bx3d_pack.py
-	python3 pack_world.py $(OUT) $@ --tiles $(TILES) --preview $(OUT)/preview.png
+	python3 pack_world.py $(OUT) $@ --lite --tiles $(TILES) --preview $(OUT)/preview.png
 
 # the keys of the demo, from the height map of this very WORLD.BIN
 $(OUT)/demo.i: $(OUT)/WORLD.BIN route.py

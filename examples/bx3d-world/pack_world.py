@@ -25,6 +25,16 @@ Layout of WORLD.BIN (big-endian), offsets from the start of the file:
             column: mask word (1 = background kept) + 4 bitplane words
   shadows   directory of longs [size][parity], records: words, rows, hot x,
             hot y, then mask words
+
+With --lite (1 MB ST / STE engine, docs/21 part 4) the file is "BXW2": ST palette
+(8 levels), at most 4096 tiles, and
+  maps      per view: rows x cols low bytes of the tile numbers, then the high
+            halves, two cells per byte (7 200 bytes a view, not packed)
+  cover     a long per view (offset of its block); a block is a word per row
+            (offset of the row in the block), then the rows, each one packed:
+            n < 128: n + 1 bytes follow; else the next byte n - 126 times
+  hero      directory of longs [size][direction] + 1, then LZ4 blocks; a block
+            unpacks to 4 longs (offsets of the 4 poses in the block) + records
 """
 import argparse
 import os
@@ -55,6 +65,110 @@ def words(bits):
     return (b[:, 0::2].astype(np.uint16) << 8) | b[:, 1::2]
 
 
+def lz4(data):
+    import lz4.block
+    return lz4.block.compress(bytes(data), mode="high_compression", compression=12, store_size=False)
+
+
+def packed_dir(blocks, at):
+    """Directory of n + 1 longs (start of each LZ4 block, then the end), then the blocks."""
+    pk = [lz4(b) for b in blocks]
+    pos, offs = at + 4 * (len(pk) + 1), []
+    for b in pk:
+        offs.append(pos); pos += len(b)
+    out = struct.pack(">%dL" % (len(pk) + 1), *offs, pos) + b"".join(pk)
+    return out + (b"\0" if len(out) & 1 else b"")
+
+
+def nibbles(m):
+    """Map of a view, 12-bit tile numbers: the low bytes, then the high halves, two cells per byte."""
+    m = m.astype(int).ravel()
+    assert m.max() < 4096, "the 1 MB layout holds 4096 tiles at most"
+    return (m & 255).astype(np.uint8).tobytes() + ((m[0::2] >> 8) << 4 | (m[1::2] >> 8)).astype(np.uint8).tobytes()
+
+
+def rle(row):
+    """n < 128: n + 1 bytes follow; n >= 128: the next byte, n - 126 times (3 to 129)."""
+    out, lit, i = bytearray(), bytearray(), 0
+    def flush():
+        if lit:
+            out.append(len(lit) - 1); out.extend(lit); lit.clear()
+    while i < len(row):
+        j = i
+        while j < len(row) and row[j] == row[i] and j - i < 129:
+            j += 1
+        if j - i >= 3:
+            flush(); out.append(j - i + 126); out.append(row[i]); i = j
+        else:
+            lit.append(row[i]); i += 1
+            if len(lit) == 128:
+                flush()
+    flush()
+    return bytes(out)
+
+
+def cover_rows(cover, at):
+    """Depths: a long per view (where its block is), then per view a word per row (offset of
+    the row in the block) and the rows, each packed alone so that one row can be unpacked."""
+    V, rows = cover.shape[0], cover.shape[1]
+    blocks = []
+    for v in range(V):
+        packed = [rle(bytes(cover[v, r])) for r in range(rows)]
+        pos, offs = 2 * rows, []
+        for b in packed:
+            offs.append(pos); pos += len(b)
+        blk = struct.pack(">%dH" % rows, *offs) + b"".join(packed)
+        blocks.append(blk + (b"\0" if len(blk) & 1 else b""))
+    pos, offs = at + 4 * V, []
+    for b in blocks:
+        offs.append(pos); pos += len(b)
+    return struct.pack(">%dL" % V, *offs) + b"".join(blocks)
+
+
+def lite(o, v):
+    """BXW2: same header as BXW1; a map is 7 200 bytes per view (see nibbles), not packed, so
+    that the engine reads any cell; cover is packed row by row (see cover_rows);
+    the hero is a directory of one LZ4 block per size and direction, which unpacks to
+    4 longs (offsets of the poses in the block) followed by the 4 records."""
+    D, V, cols, rows = v["D"], v["V"], v["cols"], v["rows"]
+    maps, cover, hero = v["maps"].astype(">u2"), v["cover"], v["hero"]
+    parts = v["parts"]
+    cells = cols * rows
+    groups = []
+    for g in range(0, len(hero.dir), 4):
+        ends = hero.dir[g + 1:g + 4] + [hero.dir[g + 4] if g + 4 < len(hero.dir) else len(hero.data)]
+        recs = [hero.data[a:b] for a, b in zip(hero.dir[g:g + 4], ends)]
+        offs, pos = [], 16
+        for r in recs:
+            offs.append(pos); pos += len(r)
+        groups.append(struct.pack(">4L", *offs) + b"".join(recs))
+    big = max(map(len, groups))
+    assert big <= 8192, "a group of hero sprites is %d bytes: enlarge sprbuf in world.s" % big
+    blocks = [lambda at: parts[0], lambda at: parts[1], lambda at: parts[2], lambda at: parts[3], lambda at: parts[4],
+              lambda at: b"".join(nibbles(maps[i]) for i in range(V)),
+              lambda at: cover_rows(cover, at),
+              lambda at: parts[7],
+              lambda at: packed_dir(groups, at),
+              v["shadow_bytes"], v["coinb"].bytes, v["hud"].bytes, lambda at: v["coinlist"]]
+    head, pos, offs, body = 128, 128, [], []
+    for blk in blocks:
+        b = blk(pos)
+        b += b"\0" if len(b) & 1 else b""
+        offs.append(pos); body.append(b); pos += len(b)
+    out = struct.pack(">4s8H", b"BXW2", cols, rows, V, len(v["uniq"]), v["SIZES"], v["W"] // 2, v["TOP"], int(D["CAMY"] * 256))
+    out += struct.pack(">2h", int(START[0] * 256), int(START[1] * 256))
+    out += struct.pack(">16H", *[bp.st_word(c, False) for c in v["pal"]])
+    out += struct.pack(">13L", *offs) + bytes(head - 56 - 52)
+    out += b"".join(body)
+    open(o.out, "wb").write(out)
+    names = "sin/cos scale size depth height maps cover tiles hero shadows coins hud coinlist".split()
+    print(", ".join("%s %d" % (n, len(b)) for n, b in zip(names, body)))
+    print("file %d bytes; largest hero group unpacked %d bytes" % (len(out), big))
+    if o.preview:
+        views, dec = v["views"], v["dec"]
+        Image.fromarray(np.vstack([np.hstack([views[0], views[5]]), np.hstack([dec[0], dec[5]])]).astype(np.uint8)).save(o.preview)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src")
@@ -63,6 +177,8 @@ def main():
     ap.add_argument("--noise", type=float, default=0.8)
     ap.add_argument("--red", type=int, default=2000, help="extra red pixels in the palette sample")
     ap.add_argument("--preview")
+    ap.add_argument("--lite", action="store_true",
+                    help="1 MB layout (BXW2): ST palette, maps, cover and hero packed with LZ4")
     o = ap.parse_args()
     D = defines(os.path.join(os.path.dirname(os.path.abspath(__file__)), "scene.h"))
     V, W, H, F, TOP = (int(D[k]) for k in ("VIEWS", "W", "H", "F", "TOP"))
@@ -84,10 +200,10 @@ def main():
     v = views.reshape(-1, 3).astype(int)                 # the few red things must keep their colour
     red = np.nonzero((v[:, 0] > v[:, 1] + 70) & (v[:, 0] > v[:, 2] + 70))[0]
     pr = views.reshape(-1, 3)[rng.choice(red, min(len(red), o.red), replace=False)] if o.red and len(red) else pv[:0]
-    lev = bp.st_levels(True)
-    pal = bp.make_palette(np.vstack([pv, ps, pc, pr]), 16, True, o.noise)
+    lev = bp.st_levels(not o.lite)
+    pal = bp.make_palette(np.vstack([pv, ps, pc, pr]), 16, not o.lite, o.noise)
     pal_rgb = lev[pal]
-    print("palette:", " ".join("%03X" % bp.st_word(c, True) for c in pal))
+    print("palette:", " ".join("%03X" % bp.st_word(c, not o.lite) for c in pal))
 
     idx = bp.dither(views, pal_rgb, o.noise)
     cells = bp.cut(idx).reshape(-1, 64)
@@ -153,15 +269,15 @@ def main():
                 hero.add(record(spr[z, r, p], SW // 2, SH - 2))
         for r in range(GFR):
             coinb.add(record(coin[z, r], SW // 2, SH - 2))
-    # head-up display: the coin, then 0-9 and /, 16 pixels apart
+    # head-up display: the coin, then "n/total" for n = 0 .. total, each drawn at a multiple of 16 pixels
     from PIL import ImageDraw, ImageFont
     small = coin[5, 0]
     ys, xs = np.nonzero(small[..., 3])
     hud.add(record(small, xs.min() - 1, ys.min() - 1))
     font = ImageFont.load_default()
-    for ch in "0123456789/":
-        im = Image.new("RGBA", (14, 16), (0, 0, 0, 0))
-        ImageDraw.Draw(im).text((1, 1), ch, font=font, fill=(255, 255, 255, 255))
+    for n in range(len(COINS) + 1):
+        im = Image.new("RGBA", (30, 16), (0, 0, 0, 0))
+        ImageDraw.Draw(im).text((2, 1), "%d/%d" % (n, len(COINS)), font=font, fill=(255, 255, 255, 255))
         hud.add(record(np.array(im), 0, 0))
     shdir, shdata = [], b""
     for z in range(SIZES):
@@ -192,6 +308,8 @@ def main():
     tail = []
     for blk in (hero.bytes, shadow_bytes, coinb.bytes, hud.bytes, lambda at: coinlist):
         offs.append(pos); tail.append(blk(pos)); pos += len(tail[-1])
+    if o.lite:
+        return lite(o, locals())
     out = struct.pack(">4s8H", b"BXW1", cols, rows, V, len(uniq), SIZES, W // 2, TOP, int(D["CAMY"] * 256))
     out += struct.pack(">2h", int(START[0] * 256), int(START[1] * 256))
     out += struct.pack(">16H", *[bp.st_word(c, True) for c in pal])

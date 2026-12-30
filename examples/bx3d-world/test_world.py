@@ -23,13 +23,14 @@ VASM = os.environ.get("VASM") or os.path.join(ROOT, ".tools/vasm/vasmm68k_mot")
 if not os.path.exists(VASM):
     VASM = "vasmm68k_mot"                 # from the PATH
 BITS = dict(u=1, d=2, l=4, r=8, j=16, **{'1': 32, '2': 64, '-': 0})
-TOS = dict(ste="TOS162.IMG", megaste="TOS206.IMG")
+TOS = dict(st="TOS104.IMG", ste="TOS162.IMG", megaste="TOS206.IMG")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("build")
-    ap.add_argument("--machine", default="ste", choices=sorted(TOS))
+    ap.add_argument("--machine", default="st", choices=sorted(TOS))
+    ap.add_argument("--mem", default="1024", help="KB of RAM (default 1024)")
     ap.add_argument("--tos")
     ap.add_argument("--keys")
     ap.add_argument("--opt", action="append", default=[])
@@ -60,7 +61,7 @@ def main():
                            os.path.join(HERE, "world.s")])
     secs = o.time or 12 + steps / 28            # fast forward runs well above real time
     subprocess.run([sys.executable, os.path.join(ROOT, "tools/hatari_run.py"), "--prg", prg, "--tos",
-                    o.tos or os.path.join(ROOT, "tos", TOS[o.machine]), "--machine", o.machine, "--mem", "4096",
+                    o.tos or os.path.join(ROOT, "tos", TOS[o.machine]), "--machine", o.machine, "--mem", o.mem,
                     "--out", out, "--display", o.display, "--hd-out", "--extra", "--fast-forward yes", str(secs)],
                    capture_output=True, text=True, check=True)
     dump = os.path.join(out, "hd", "DUMP.BIN")
@@ -70,15 +71,15 @@ def main():
     nf, nv, wx, wy, view, cur, idle, hx, hy, hz, hvy, got = struct.unpack_from(">2L4HL4lH", d)
     d = d[38:]
     w = open(os.path.join(build, "WORLD.BIN"), "rb").read()
-    f = lambda n: (((n & 7) << 1) | (n >> 3)) * 17
+    f = lambda n: (n & 7) * 255 // 7
     pal = np.array([(f((c >> 8) & 15), f((c >> 4) & 15), f(c & 15)) for c in struct.unpack_from(">16H", w, 24)], np.uint8)
-    cols, rows = struct.unpack_from(">2H", w, 4)
-    a = np.frombuffer(d, np.uint8).reshape(2, rows * 8, cols // 2, 4, 2)
-    bit = np.unpackbits(a, axis=-1).reshape(2, rows * 8, cols // 2, 4, 16)
-    idx = sum(bit[:, :, :, p, :].astype(int) << p for p in range(4)).reshape(2, rows * 8, cols * 8)
-    Image.fromarray(pal[idx[cur]]).crop((wx, wy, wx + 320, wy + 200)).save(os.path.join(out, "win.png"))
+    a = np.frombuffer(d[:64000], np.uint8).reshape(2, 200, 20, 4, 2)      # the two screens
+    bit = np.unpackbits(a, axis=-1).reshape(2, 200, 20, 4, 16)
+    idx = sum(bit[:, :, :, p, :].astype(int) << p for p in range(4)).reshape(2, 200, 320)
+    Image.fromarray(pal[idx[cur]]).save(os.path.join(out, "win.png"))
+    Image.fromarray(pal[idx[1 - cur]]).save(os.path.join(out, "other.png"))
     print("%s: %d pictures / %d VBLs, %d cycles per picture, window %d,%d, hero %d %d %d view %d coins %d"
-          % (o.name, nf, nv, (nv * 160256 - idle * 54) / max(nf, 1), wx, wy, hx, hy, hz, view, got))
+          % (o.name, nf, nv, (nv * 160256 - idle * 60) / max(nf, 1), wx, wy, hx, hy, hz, view, got))
     if expect:
         if (hx, hy, hz, view, got) != expect:
             sys.exit("%s: FAILED, route.py expected hero %d %d %d view %d coins %d" % ((o.name,) + expect))
