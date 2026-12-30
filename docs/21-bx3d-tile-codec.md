@@ -5,7 +5,7 @@ December 2026, `https://www.bxfoundry.com/bx3d/`). The console computes no 3D pi
 computer renders the scene ahead of time, the pictures are cut into 8 × 8 tiles, identical or
 similar tiles are stored once, and the machine only copies tile numbers. This page sums up what
 the public material shows (part 1) and describes the Atari ST port kept in this repository
-(part 2: tools and test program).
+(part 2: tools and test program; part 3: a whole scrolling world on the STE).
 
 Credit Benj Edwards for the idea when reusing it. Nothing from his site is copied here (no
 picture, no data, no code: the ROM and the sources are not published); the object shown by the
@@ -206,13 +206,148 @@ per-pixel lighting and cast shadows of a 17 280-triangle mesh.
 
 ### Not done, and ideas (hypotheses, nothing tested)
 
-- **The River Fork scheme** (large views, scrolling window, hero projected with tables, occlusion
-  masks). The NES scrolls for free; an STF has no hardware scrolling, so a moving window would
-  redraw every cell: about 1 000 tiles, 2 to 3 VBLs with this player. On an STE the hardware
-  scrolling (`$FFFF820F`, `$FFFF8265`) would bring it back to drawing the new edge only.
-- Sprites over the tiles (mask per size, cells marked "to restore" in the per-screen map).
+- **The River Fork scheme on an STF.** It is done for the STE (section 3). An STF has no hardware
+  scrolling, so a moving window would redraw every cell: about 1 000 tiles, 3 VBLs or more
+  (measured on the STE engine when the camera turns: 3.2 VBLs for a whole window).
 - Faster drawing: map entries stored as ready-made offsets, 16 × 8 tiles written with `move.l`,
   or generated code per frame transition (`docs/20`, "Unrolling loops").
 - Tile numbers on 12 bits, or maps delta-coded between frames, to shrink the maps.
 - A real machine trial: nothing here should be Hatari-specific (system calls only), but it has
   not been seen on hardware.
+
+## 3. A whole world on the STE (`examples/bx3d-world`)
+
+The River Fork scheme itself, with an original island and hero: 32 pre-rendered views, a
+320 × 200 window that follows the hero, a camera that turns, a hero and coins placed in the
+picture as 3D points. **STE or Mega STE only, 4 MB, started from a hard disk** (the program is
+1.5 MB). Everything below is **verified in Hatari 2.4.1 only** (TOS 1.62 and 2.06); nothing has
+run on a real machine yet.
+
+```sh
+make -C examples/bx3d-world          # build/bx3d-world/BXWORLD.PRG, about 2 minutes
+make -C examples/bx3d-world test     # plays the demo in Hatari and checks how it ends
+```
+
+Keys: arrows or joystick walk, Space or fire jumps, F1 / F2 turn the camera, Esc quits; D on
+the title screen plays the demo (a recorded route that collects the 8 coins, then a full turn
+of the camera). The end screen prints pictures shown / VBLs elapsed: the demo is the same on
+every run, so these two numbers can be compared between Hatari and a real machine.
+
+### The files
+
+| File | Role |
+|---|---|
+| `scene.h` | the numbers shared by all the steps (view size, focal length, camera, sprite sizes) |
+| `render.c` | ray tracer (C, OpenMP): 32 views with their depth, the height map of the game, the hero (16 sizes × 8 directions × 4 poses) and the coin (16 sizes × 4 frames) |
+| `pack_world.py` | palette, dithering and shared tiles with `tools/bx3d_pack.py`; adds one depth per cell, the projection tables, the sprites → `WORLD.BIN` (layout in its header) |
+| `route.py` | the rules of the game in Python (same integer arithmetic); walks a list of points like a player and writes the keys of the demo (`demo.i`); fails if a coin is missed |
+| `world.s` | the engine (68000 + BLiTTER) |
+| `test_world.py` | assembles a test build, plays the demo or any key script in Hatari in fast forward, reads back the counters and the bitmaps the program dumps |
+
+### Projection: three tables
+
+The camera turns on a circle of radius `CAMR` at height `CAMY` and looks horizontally; the view
+is cut `TOP` rows below the horizon (a shifted lens: vertical lines stay vertical, which is what
+makes one sprite set usable at every place of the picture). For a point (x, y, z) and view A:
+
+```
+u = x cos A - z sin A        across          v = x sin A + z cos A      towards the camera
+d = CAMR - v                 depth           column = W/2 + F u / d     row = F (CAMY - y) / d - TOP
+```
+
+The ST never divides: `v` (10 bits) indexes a table of `256 F / d`, a table of sprite sizes and
+a table of depths. Two `muls` give u and v, two more the column and the row. The same row
+formula with the height of the ground gives where the shadow goes.
+
+### The engine
+
+- **Two bitmaps of 768 × 400** (one whole view each, 384 bytes per line, plus spare lines above
+  and below for sprites). The STE shows a window of the one that is ready: address of the
+  window, `$FFFF8265` = x AND 15, `$FFFF820F` = words to skip at the end of each line.
+- **Tiles are drawn lazily.** For each bitmap a map says which tile each cell holds. Scrolling
+  costs nothing by itself; only the strips of cells that enter the window are compared with the
+  map of the view and drawn if different (a cell of water or sky that holds the same tile in
+  the new view is skipped, even after a turn of the camera).
+- **Objects have slots.** For each bitmap and each object (coins, hero, counter) a slot says
+  which sprite is drawn where and which cells it covers. Every picture: what each object wants
+  to be is computed; a slot is "dirty" if it changed, or if it touches a dirty one; the cells of
+  dirty slots get their tiles back; dirty objects are drawn again, far ones first. A coin that
+  did not move is left alone: it is part of the bitmap and the hardware scrolls it.
+- **Occlusion** is one byte per cell and per view: the median depth of the cell, in the unit of
+  the depth table. After a sprite is drawn, the cells it covers whose byte is smaller than the
+  sprite's depth (minus a margin) get their tile drawn again over it. Coarse (8 × 8) but enough
+  for trunks, rocks and foliage.
+- **Sprites by the BLiTTER**: per bitplane one job ANDs the mask and one ORs the picture, with
+  SKEW for the x position and ENDMASK 1 / 3 for the edges (`docs/16`). The source records keep
+  mask and bitplanes interleaved per 16-pixel column: a source X increment of 10 bytes stays in
+  one plane, so no second copy of the data is needed. The CPU routine is kept (`-DNOBLIT`); both
+  give the same pixels (compared on the final window of a run).
+- **Game rules**: 16.16 positions, a 256 × 256 height map (12 cells per unit: ground, rock tops,
+  255 = wall), a step up of 0.4 unit is walked, more needs a jump; ground below water level is
+  waded: the bottom rows of the sprite are not drawn. One step of the rules per VBL elapsed, so
+  the speed of the game does not depend on the picture rate.
+- Own VBL and keyboard (ACIA) handlers while the game runs, both given back at the end.
+
+### Measurements (Hatari 2.4.1, STE, 4 MB; emulator only)
+
+Data: 153 600 cells in the 32 views, 68 013 different tiles after dithering, 16 384 kept
+(22.4 dB against the rendered views); tiles 524 288 bytes, maps 307 200, depths 153 600,
+sprites 432 858; `WORLD.BIN` 1 491 930 bytes, program 1 499 964 bytes, BSS 454 722 bytes.
+
+| Run | Pictures / VBLs | Cycles per picture |
+|---|---|---|
+| Demo (8 coins, 8 camera steps of 45°), STE, TOS 1.62 | 728 / 859 | 132 000 |
+| Same, Mega STE as Hatari starts it, TOS 2.06 | 729 / 859 | 132 000 |
+| Same, Mega STE with `--cpuclock 16` | 794 / 859 | (not comparable) |
+| Same, sprites by the CPU (`-DNOBLIT`) | 542 / 859 | 191 000 |
+| Walking 300 steps, no camera | 296 / 301 | 98 000 |
+| Same, sprites by the CPU | 240 / 301 | 147 000 |
+| Standing still | 298 / 301 | 91 000 |
+| Camera held: a full turn, 32 views | 33 / 132 | 518 000 (3.2 VBLs) |
+
+"Cycles per picture" is 160 256 × VBLs minus the turns of the loop that waits for the VBL
+(54 cycles each), divided by the pictures: it includes the interrupts and the time the BLiTTER
+holds the bus. In all four demo runs the hero ends on the coordinates `route.py` computed,
+with the 8 coins.
+
+What one picture costs for the hero alone, measured by leaving parts out (standing behind a
+tree, CPU sprites): sprite 40 000 cycles, tiles put back under him 20 000, tiles put back over
+him 11 000, everything else 27 000.
+
+### Lessons (each one cost a wrong picture or a slow one)
+
+1. **The STE takes a new screen address at the next frame only.** Writing `$FFFF8201/03/0D` in
+   the VBL handler and then drawing in "the other" bitmap drew in the one still on screen: the
+   hero was missing from every screenshot although he was in both bitmaps (a dump proved it).
+   Cure: write the video counter too (`$FFFF8205/07/09`, writable on the STE) in the same
+   handler, with the scroll registers. Seen in Hatari; to confirm on a real STE.
+2. With `$FFFF8265` ≠ 0 the Shifter reads 16 pixels more per line: `$FFFF820F` must be 4 words
+   less than with 0.
+3. **A point of the ground can project onto the top of a rock that is in front of it.** The hero
+   looked as if he stood on a rock while standing behind it: the engine was right, the start
+   position was badly chosen. Check with the depth of the pixel, not with the eye.
+4. **Shifted masked sprites are the expensive part**, not the tiles: about 480 cycles per 16
+   pixels and per line with the CPU. With two coins and the counter the picture rate halved.
+   Three cures, in order of gain: the BLiTTER; not redrawing what did not change (slots);
+   showing the counter for 3 seconds only.
+5. Scanning the whole window for changed tiles at every picture costs 38 000 cycles (30 per
+   cell) for nothing: scan the strips that enter the window.
+6. A sprite covers `words × 16` pixels from its x, not one word more: the extra word written
+   when shifted holds only kept background. Restoring it costs two columns of tiles for nothing.
+7. Colours: with 16 colours for 32 views, the few red things lost their red until red pixels
+   were added to the palette sample (2 000 of them; with 8 000 the dark greens were lost).
+   The result is sensitive: look at the preview after every change.
+8. **Test without the keyboard.** Keys sent by `xdotool` at wall-clock times cannot be used with
+   fast forward and are not repeatable. A test build plays a script of (steps, keys), then dumps
+   its counters and bitmaps to its GEMDOS drive (`hatari_run.py --hd-out`); several Hatari can
+   then run at once. A model of the rules in Python plans the route; the real program must end
+   on the same coordinates: this compares two implementations of the rules, it does not prove
+   either on real hardware.
+
+### Not done
+
+- A real STE. The points to check first are in the delivery's `TO_TEST.TXT`: the screen address
+  written through the video counter, the BLiTTER sprites, the keyboard handler.
+- STF and less RAM (no hardware scrolling, no BLiTTER; the views alone need about 1 MB).
+- Sound beyond a beep, more than one height per place (bridges, caves), enemies.
+- The camera turns in 3.2 VBLs per picture: tiles are drawn one by one with `movep.l`.

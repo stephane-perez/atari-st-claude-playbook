@@ -1,15 +1,22 @@
 ; BXWORLD.PRG - a BX3D-style world for the Atari STE (docs/21).
 ; An island pre-rendered from 32 camera angles is stored as maps of 8x8 tiles
-; sharing one library. The program keeps the current view as a 768 x 400 bitmap,
-; shows a 320 x 200 window of it with the STE hardware scrolling, and draws the
-; hero as a real 3D point: projected by tables, scaled, hidden behind scenery.
+; sharing one library. The program keeps the current view as a 768 x 400 bitmap
+; (two of them: double buffer), shows a 320 x 200 window of it with the STE
+; hardware scrolling, and draws the hero and the coins as real 3D points:
+; projected by tables, scaled, hidden behind the scenery (one depth per cell).
 ; Idea: Benj Edwards' BX3D for the NES (bxfoundry.com/bx3d).
 ;
-; Assembly: vasmm68k_mot -Ftos -tos-flags=1 -no-opt -nosym -I<dir of WORLD.BIN> -o BXWORLD.PRG world.s
-; Machine: STE or Mega STE, 4 MB, colour monitor. Not for ST, TT or Falcon.
+; Build: make (render.c -> pack_world.py -> route.py -> this file), or
+;   vasmm68k_mot -Ftos -tos-flags=1 -no-opt -nosym -I<dir of WORLD.BIN and demo.i> -o BXWORLD.PRG world.s
+; Machine: STE or Mega STE, colour monitor, 2 MB of free RAM (tested with 4 MB only),
+; started from a hard disk (the program is 1.5 MB). Not for ST, TT or Falcon.
 ;
 ; Keys: arrows or joystick (port 1) walk, Space or fire jump,
-;       F1 / F2 turn the camera, Esc quit.
+;       F1 / F2 turn the camera, Esc quit. D on the title screen: the demo.
+;
+; Options (-D...): SCRIPT starts the demo at once and waits for no key, DUMP writes
+; DUMP.BIN at the end (test_world.py); NOBLIT draws the sprites with the CPU;
+; NOHUD, NOCOIN, NOSPR, NOOCC, NOREST leave a part out, to measure what it costs.
 
 VERSION macro
         dc.b    "0.0.1"
@@ -27,6 +34,7 @@ SPEED   equ     3932                    ; walk: 3 units per second, 16.16 per VB
 GRAV    equ     524                     ; 20 units / s2
 JUMPV   equ     9809                    ; jump: 1.4 units high
 STEPUP  equ     26214                   ; highest step walked up: 0.4 unit
+CAMWAIT equ     3                       ; steps between two camera angles - 1 (a full picture takes 3 to 4 VBLs)
 MARGIN  equ     3                       ; scenery hides the hero when nearer by 0.6 unit
 
 ; header of WORLD.BIN
@@ -456,11 +464,11 @@ game:   tst.b   demo                    ; demo: the keys come from the recorded 
 .cam:   tst.b   keys+$3b                ; F1
         beq.s   .f2
         subq.w  #1,view
-        move.w  #5,camcool
+        move.w  #CAMWAIT,camcool
 .f2:    tst.b   keys+$3c                ; F2
         beq.s   .cw
         addq.w  #1,view
-        move.w  #5,camcool
+        move.w  #CAMWAIT,camcool
 .cw:    and.w   #31,view
 
 .move:  moveq   #4,d0                   ; stick: 3 * (dy + 1) + dx + 1
