@@ -19,6 +19,9 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
+VASM = os.environ.get("VASM") or os.path.join(ROOT, ".tools/vasm/vasmm68k_mot")
+if not os.path.exists(VASM):
+    VASM = "vasmm68k_mot"                 # from the PATH
 BITS = dict(u=1, d=2, l=4, r=8, j=16, **{'1': 32, '2': 64, '-': 0})
 TOS = dict(ste="TOS162.IMG", megaste="TOS206.IMG")
 
@@ -52,7 +55,7 @@ def main():
         m = re.search(r"route: (\d+) steps.*hero (-?\d+) (-?\d+) (-?\d+) view (\d+) coins (\d+)", r.stderr)
         steps = int(m.group(1)); expect = tuple(int(x) for x in m.groups()[1:])
     prg = os.path.join(out, "BXT.PRG")
-    subprocess.check_call([os.path.join(ROOT, ".tools/vasm/vasmm68k_mot"), "-Ftos", "-tos-flags=1", "-no-opt", "-nosym",
+    subprocess.check_call([VASM, "-Ftos", "-tos-flags=1", "-no-opt", "-nosym",
                            "-quiet", "-DSCRIPT", "-DDUMP", *o.opt, "-I" + out, "-I" + build, "-o", prg,
                            os.path.join(HERE, "world.s")])
     secs = o.time or 12 + steps / 28            # fast forward runs well above real time

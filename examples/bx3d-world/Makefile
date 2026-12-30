@@ -37,3 +37,10 @@ test: $(OUT)/WORLD.BIN $(OUT)/demo.i
 clean:
 	rm -rf $(OUT)
 .PHONY: all test clean
+
+# 720 KB floppy image with the program packed by UPX (NRV; not LZMA: minutes at 8 MHz)
+floppy: $(OUT)/BXWORLD.PRG
+	cp $(OUT)/BXWORLD.PRG $(OUT)/PACKED.PRG
+	upx --best -q $(OUT)/PACKED.PRG
+	python3 $(ROOT)/tools/mkst.py $(OUT)/BXWORLD.ST BXWORLD $(OUT)/PACKED.PRG:BXWORLD.PRG
+.PHONY: floppy
