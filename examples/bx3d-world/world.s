@@ -1,0 +1,1893 @@
+; BXWORLD.PRG - a BX3D-style world for the Atari STE (docs/21).
+; An island pre-rendered from 32 camera angles is stored as maps of 8x8 tiles
+; sharing one library. The program keeps the current view as a 768 x 400 bitmap,
+; shows a 320 x 200 window of it with the STE hardware scrolling, and draws the
+; hero as a real 3D point: projected by tables, scaled, hidden behind scenery.
+; Idea: Benj Edwards' BX3D for the NES (bxfoundry.com/bx3d).
+;
+; Assembly: vasmm68k_mot -Ftos -tos-flags=1 -no-opt -nosym -I<dir of WORLD.BIN> -o BXWORLD.PRG world.s
+; Machine: STE or Mega STE, 4 MB, colour monitor. Not for ST, TT or Falcon.
+;
+; Keys: arrows or joystick (port 1) walk, Space or fire jump,
+;       F1 / F2 turn the camera, Esc quit.
+
+VERSION macro
+        dc.b    "0.0.1"
+        endm
+
+COLS    equ     96                      ; cells in a view (must match WORLD.BIN)
+ROWS    equ     50
+STRIDE  equ     COLS*4                  ; bytes per bitmap line
+GUARD   equ     80                      ; spare lines above and below (sprites may stick out)
+CELLS   equ     COLS*ROWS
+SCRW    equ     320
+SCRH    equ     200
+
+SPEED   equ     3932                    ; walk: 3 units per second, 16.16 per VBL
+GRAV    equ     524                     ; 20 units / s2
+JUMPV   equ     9809                    ; jump: 1.4 units high
+STEPUP  equ     26214                   ; highest step walked up: 0.4 unit
+MARGIN  equ     3                       ; scenery hides the hero when nearer by 0.6 unit
+
+; header of WORLD.BIN
+H_COLS  equ     4
+H_ROWS  equ     6
+H_HALFW equ     14
+H_TOP   equ     16
+H_CAMY  equ     18
+H_X     equ     20
+H_Z     equ     22
+H_PAL   equ     24
+H_SINCOS equ    56
+H_SCALE equ     60
+H_SIZE  equ     64
+H_DEPTH equ     68
+H_HEIGHT equ    72
+H_MAPS  equ     76
+H_COVER equ     80
+H_TILES equ     84
+H_SPR   equ     88
+H_SHAD  equ     92
+H_COIN  equ     96
+H_HUD   equ     100
+H_CLIST equ     104
+MAXC    equ     14                      ; coins at most
+S_REC   equ     0                       ; a slot: sprite record or 0,
+S_X     equ     4                       ; top left pixel,
+S_Y     equ     6
+S_RECT  equ     8                       ; x0, y0, x1, y1 in cells
+SLOT    equ     16
+NSLOT   equ     MAXC+2
+HS      equ     MAXC*SLOT               ; the hero's slot
+US      equ     (MAXC+1)*SLOT           ; the counter's
+
+        section text
+
+; A tile is 8 rows of 4 bytes (bitplanes 0-3): movep.l puts one row in the bitmap.
+TILE    macro                           ; \1 = 0 (left half of the word) or 1
+        moveq   #0,d7
+        move.w  (a2)+,d7
+        cmp.w   (a4)+,d7
+        beq.s   .same\@
+        move.w  d7,-2(a4)
+        lsl.l   #5,d7
+        lea     (a3,d7.l),a0
+        movem.l (a0)+,d0-d3
+        movep.l d0,\1(a1)
+        movep.l d1,STRIDE+\1(a1)
+        movep.l d2,2*STRIDE+\1(a1)
+        movep.l d3,3*STRIDE+\1(a1)
+        movem.l (a0)+,d0-d3
+        movep.l d0,4*STRIDE+\1(a1)
+        movep.l d1,5*STRIDE+\1(a1)
+        movep.l d2,6*STRIDE+\1(a1)
+        movep.l d3,7*STRIDE+\1(a1)
+.same\@:
+        endm
+
+
+start:  move.l  4(sp),a0
+        move.l  #$100+stack_top-start,d0
+        lea     stack_top,sp
+        move.l  d0,-(sp)
+        move.l  a0,-(sp)
+        clr.w   -(sp)
+        move.w  #$4a,-(sp)              ; Mshrink
+        trap    #1
+        lea     12(sp),sp
+
+        clr.l   -(sp)
+        move.w  #$20,-(sp)              ; Super
+        trap    #1
+        addq.l  #6,sp
+        move.l  d0,old_ssp
+
+        lea     world,a6                ; a6 = data, for the whole program
+        move.l  $5a0.w,d0               ; cookie jar: _MCH must say STE (1.xxxx)
+        beq     not_ste
+        move.l  d0,a0
+.cookie:
+        move.l  (a0)+,d0
+        beq     not_ste
+        move.l  (a0)+,d1
+        cmp.l   #"_MCH",d0
+        bne.s   .cookie
+        swap    d1
+        cmp.w   #1,d1
+        bne     not_ste
+        move.w  #4,-(sp)                ; Getrez: colour monitor only
+        trap    #14
+        addq.l  #2,sp
+        cmp.w   #2,d0
+        bhs     not_ste
+        cmp.l   #"BXW1",(a6)
+        bne     not_ste
+        cmp.w   #COLS,H_COLS(a6)
+        bne     not_ste
+        cmp.w   #ROWS,H_ROWS(a6)
+        bne     not_ste
+
+        pea     msg_title(pc)
+        bsr     print
+        ifnd    SCRIPT
+        bsr     waitkey
+        endc
+
+        lea     shown,a0                ; nothing drawn yet in either bitmap
+        move.w  #2*CELLS-1,d0
+.inv:   move.w  #$ffff,(a0)+
+        dbra    d0,.inv
+        move.w  #-1,valid
+        move.w  #-1,valid+10
+        move.w  #-1,c_view
+        move.w  #150,hud_t
+        ifd     NOHUD
+        clr.w   hud_t
+        endc
+        move.l  #bitmap0+GUARD*STRIDE,bufp
+        move.l  #bitmap1+GUARD*STRIDE,bufp+4
+
+        move.w  H_X(a6),d0              ; hero at his starting point, on the ground
+        ext.l   d0
+        asl.l   #8,d0
+        move.l  d0,hx
+        move.w  H_Z(a6),d0
+        ext.l   d0
+        asl.l   #8,d0
+        move.l  d0,hz
+        move.l  hx,d0
+        move.l  hz,d1
+        bsr     ground
+        move.l  d0,hy
+        st      onground
+        move.w  #16,heading
+
+        move.l  H_CLIST(a6),a2          ; the coins: all there, 0.15 unit above the ground
+        add.l   a6,a2
+        move.w  (a2)+,d7
+        move.w  d7,ncoins
+        ifd     NOCOIN
+        clr.w   ncoins
+        endc
+        subq.w  #1,d7
+        lea     coin_on,a3
+        lea     coin_y,a4
+.coin:  st      (a3)+
+        move.w  (a2)+,d0
+        move.w  (a2)+,d1
+        ext.l   d0
+        ext.l   d1
+        asl.l   #8,d0
+        asl.l   #8,d1
+        bsr     ground
+        add.l   #9830,d0
+        move.l  d0,(a4)+
+        dbra    d7,.coin
+        ifd     SCRIPT
+        move.l  #script,script_p
+        clr.w   script_n
+        endc
+
+        pea     ikbd_off(pc)            ; mouse off: only keys and joystick packets come
+        clr.w   -(sp)
+        move.w  #25,-(sp)               ; Ikbdws
+        trap    #14
+        addq.l  #8,sp
+
+        move.w  #$2700,sr               ; save the hardware state, take the two vectors
+        lea     $ffff8240.w,a0
+        lea     old_pal,a1
+        moveq   #15,d0
+.sp:    move.w  (a0)+,(a1)+
+        dbra    d0,.sp
+        move.b  $ffff8201.w,old_vid
+        move.b  $ffff8203.w,old_vid+1
+        move.b  $ffff820d.w,old_vid+2
+        move.l  $70.w,old_vbl
+        move.l  $118.w,old_ikbd
+        move.l  #vbl,$70.w
+        move.l  #ikbd,$118.w
+        lea     $ffff8240.w,a0          ; black until the first picture is ready
+        moveq   #15,d0
+.bl:    clr.w   (a0)+
+        dbra    d0,.bl
+        move.w  #$2300,sr
+
+        bsr     render                  ; first picture, then the colours
+        lea     H_PAL(a6),a0
+        lea     $ffff8240.w,a1
+        moveq   #15,d0
+.pal:   move.w  (a0)+,(a1)+
+        dbra    d0,.pal
+        move.l  vblcount,t_start
+        move.l  vblcount,t_last
+
+; ---- main loop -----------------------------------------------------------
+loop:   move.l  vblcount,d0             ; one step of the game per VBL elapsed (4 at most)
+        move.l  d0,d7
+        sub.l   t_last,d7
+        move.l  d0,t_last
+        cmp.w   #4,d7
+        bls.s   .n
+        moveq   #4,d7
+.n:     tst.w   d7
+        bne.s   .step
+        moveq   #1,d7
+.step:  move.w  d7,-(sp)
+        bsr     game
+        bsr     collect
+        move.w  (sp)+,d7
+        subq.w  #1,d7
+        bne.s   .step
+        bsr     render
+        addq.l  #1,n_frames
+        ifd     SCRIPT
+        ifnd    HOLD
+        tst.b   script_end
+        bne.s   .out
+        endc
+        endc
+        tst.b   keys+$01                ; Esc
+        beq     loop
+.out:
+
+; ---- exit ------------------------------------------------------------------
+        move.l  vblcount,d0
+        sub.l   t_start,d0
+        move.l  d0,n_vbl
+        move.w  #$2700,sr
+        move.b  #8,$ffff8800.w          ; silence
+        clr.b   $ffff8802.w
+        move.l  old_vbl,$70.w
+        move.l  old_ikbd,$118.w
+        move.b  old_vid,$ffff8201.w
+        move.b  old_vid+1,$ffff8203.w
+        move.b  old_vid+2,$ffff820d.w
+        clr.b   $ffff820f.w
+        clr.b   $ffff8265.w
+        lea     old_pal,a0
+        lea     $ffff8240.w,a1
+        moveq   #15,d0
+.rp:    move.w  (a0)+,(a1)+
+        dbra    d0,.rp
+        move.w  #$2300,sr
+        pea     ikbd_on(pc)
+        clr.w   -(sp)
+        move.w  #25,-(sp)               ; Ikbdws: mouse back
+        trap    #14
+        addq.l  #8,sp
+        pea     msg_end1(pc)
+        bsr     print
+        move.l  n_frames,d0
+        bsr     decimal
+        pea     msg_end2(pc)
+        bsr     print
+        move.l  n_vbl,d0
+        bsr     decimal
+        ifd     DUMP
+        clr.w   -(sp)
+        pea     dumpname(pc)
+        move.w  #$3c,-(sp)              ; Fcreate
+        trap    #1
+        addq.l  #8,sp
+        move.w  d0,d3
+        pea     n_frames                ; pictures, VBLs, window, view, bitmap shown
+        pea     20.w
+        move.w  d3,-(sp)
+        move.w  #$40,-(sp)
+        trap    #1
+        lea     12(sp),sp
+        pea     hx                      ; hero x, y, z, vertical speed
+        pea     16.w
+        move.w  d3,-(sp)
+        move.w  #$40,-(sp)
+        trap    #1
+        lea     12(sp),sp
+        pea     coins_got
+        pea     2.w
+        move.w  d3,-(sp)
+        move.w  #$40,-(sp)
+        trap    #1
+        lea     12(sp),sp
+        move.l  bufp,-(sp)
+        move.l  #ROWS*8*STRIDE,-(sp)
+        move.w  d3,-(sp)
+        move.w  #$40,-(sp)              ; Fwrite
+        trap    #1
+        lea     12(sp),sp
+        move.l  bufp+4,-(sp)
+        move.l  #ROWS*8*STRIDE,-(sp)
+        move.w  d3,-(sp)
+        move.w  #$40,-(sp)
+        trap    #1
+        lea     12(sp),sp
+        move.w  d3,-(sp)
+        move.w  #$3e,-(sp)              ; Fclose
+        trap    #1
+        addq.l  #4,sp
+        endc
+        pea     msg_end4(pc)
+        bsr     print
+        moveq   #0,d0
+        move.w  coins_got,d0
+        bsr     decimal
+        move.l  t_done,d3
+        beq.s   .notall
+        pea     msg_end5(pc)
+        bsr     print
+        move.l  d3,d0
+        divu    #50,d0
+        ext.l   d0
+        bsr     decimal
+        pea     msg_end6(pc)
+        bsr     print
+.notall:
+        pea     msg_end3(pc)
+        bsr     print
+.flush: move.w  #2,-(sp)                ; forget keys typed meanwhile
+        move.w  #1,-(sp)
+        trap    #13
+        addq.l  #4,sp
+        tst.w   d0
+        beq.s   .wk
+        move.w  #2,-(sp)
+        move.w  #2,-(sp)
+        trap    #13
+        addq.l  #4,sp
+        bra.s   .flush
+.wk:
+        ifnd    SCRIPT
+        bsr     waitkey
+        endc
+quit:   move.l  old_ssp,-(sp)
+        move.w  #$20,-(sp)              ; back to user mode
+        trap    #1
+        addq.l  #6,sp
+        clr.w   -(sp)
+        trap    #1
+
+not_ste:
+        pea     msg_ste(pc)
+        bsr     print
+        bsr     waitkey
+        bra.s   quit
+
+; ---- interrupts ------------------------------------------------------------
+; VBL: the new bitmap address and scroll values are written here, all together.
+vbl:    tst.b   flip_req
+        beq.s   .no
+        move.b  flip_adr+1,$ffff8201.w
+        move.b  flip_adr+2,$ffff8203.w
+        move.b  flip_adr+3,$ffff820d.w
+        move.b  flip_adr+1,$ffff8205.w  ; and the counter itself: the base was already
+        move.b  flip_adr+2,$ffff8207.w  ; copied to it for this frame (STE: writable)
+        move.b  flip_adr+3,$ffff8209.w
+        move.b  flip_off,$ffff820f.w    ; words skipped at the end of each line
+        move.b  flip_hs,$ffff8265.w     ; pixel scroll 0..15
+        sf      flip_req
+.no:    addq.l  #1,vblcount
+        move.l  old_vbl,-(sp)           ; then the system's handler
+        rts
+
+; Keyboard ACIA: key table (make / break) and joystick 1 state.
+ikbd:   movem.l d0-d1/a0,-(sp)
+.again: move.b  $fffffc00.w,d0
+        btst    #0,d0
+        beq.s   .midi
+        moveq   #0,d0
+        move.b  $fffffc02.w,d0
+        tst.b   pkt_left
+        beq.s   .head
+        subq.b  #1,pkt_left             ; inside a packet: keep the joystick 1 byte
+        tst.b   pkt_joy
+        beq.s   .midi
+        move.b  d0,joy1
+        sf      pkt_joy
+        bra.s   .midi
+.head:  cmp.b   #$f6,d0
+        blo.s   .key
+        lea     pkt_len-$f6(pc),a0
+        move.b  (a0,d0.w),pkt_left
+        cmp.b   #$ff,d0
+        seq     pkt_joy
+        bra.s   .midi
+.key:   lea     keys,a0
+        bclr    #7,d0
+        seq     d1                      ; d1 = $ff for a press, 0 for a release
+        move.b  d1,(a0,d0.w)
+.midi:  move.b  $fffffc04.w,d1          ; the MIDI ACIA shares the interrupt: empty it
+        btst    #0,d1
+        beq.s   .done
+        move.b  $fffffc06.w,d1
+.done:  btst    #4,$fffffa01.w          ; still asserted: another byte came
+        beq.s   .again
+        bclr    #6,$fffffa11.w
+        movem.l (sp)+,d0-d1/a0
+        rte
+pkt_len: dc.b   7,5,2,2,2,2,6,2,1,1     ; bytes following $F6..$FF
+        even
+
+; ---- the game: one VBL of time ------------------------------------------------
+game:
+        ifd     SCRIPT
+        tst.b   script_end
+        beq.s   .sc0
+        rts
+.sc0:   subq.w  #1,script_n
+        bpl     .sc9
+        move.l  script_p,a0
+        move.w  (a0)+,d0                ; steps, keys
+        bne.s   .sc1
+        st      script_end
+        rts
+.sc1:   subq.w  #1,d0
+        move.w  d0,script_n
+        move.w  (a0)+,d0
+        move.l  a0,script_p
+        lea     keys,a0
+        lea     script_k,a1
+        moveq   #6,d1
+.sc2:   moveq   #0,d2
+        move.b  (a1)+,d2
+        lsr.w   #1,d0
+        scs     (a0,d2.w)
+        dbra    d1,.sc2
+.sc9:
+        endc
+        tst.w   camcool                 ; camera
+        beq.s   .cam
+        subq.w  #1,camcool
+        bra.s   .move
+.cam:   tst.b   keys+$3b                ; F1
+        beq.s   .f2
+        subq.w  #1,view
+        move.w  #5,camcool
+.f2:    tst.b   keys+$3c                ; F2
+        beq.s   .cw
+        addq.w  #1,view
+        move.w  #5,camcool
+.cw:    and.w   #31,view
+
+.move:  moveq   #4,d0                   ; stick: 3 * (dy + 1) + dx + 1
+        move.b  joy1,d1
+        tst.b   keys+$48
+        bne.s   .up
+        btst    #0,d1
+        beq.s   .nup
+.up:    subq.w  #3,d0
+.nup:   tst.b   keys+$50
+        bne.s   .dn
+        btst    #1,d1
+        beq.s   .ndn
+.dn:    addq.w  #3,d0
+.ndn:   tst.b   keys+$4b
+        bne.s   .lf
+        btst    #2,d1
+        beq.s   .nlf
+.lf:    subq.w  #1,d0
+.nlf:   tst.b   keys+$4d
+        bne.s   .rt
+        btst    #3,d1
+        beq.s   .nrt
+.rt:    addq.w  #1,d0
+.nrt:   move.b  stickdir(pc,d0.w),d0
+        bmi     game_fall               ; centred
+        ext.w   d0
+        neg.w   d0
+        add.w   view,d0
+        add.w   #16,d0
+        and.w   #31,d0
+        move.w  d0,heading
+        addq.w  #1,walktick
+        move.l  H_SINCOS(a6),a0
+        add.l   a6,a0
+        lsl.w   #2,d0
+        move.w  (a0,d0.w),d2            ; sin
+        move.w  2(a0,d0.w),d3           ; cos
+        muls    #SPEED,d2
+        asl.l   #2,d2
+        swap    d2
+        ext.l   d2                      ; dx
+        muls    #SPEED,d3
+        asl.l   #2,d3
+        swap    d3
+        ext.l   d3                      ; dz
+        move.l  d2,d4                   ; whole move, else along x, else along z
+        move.l  d3,d5
+        bsr.s   try
+        beq.s   game_fall
+        moveq   #0,d5
+        bsr.s   try
+        beq.s   game_fall
+        move.l  d3,d5
+        moveq   #0,d4
+        bsr.s   try
+        bra.s   game_fall
+
+stickdir: dc.b  28,0,4,24,-1,8,20,16,12
+        even
+
+; d4,d5 = move: accepted (Z set) if the ground a little further is not a wall or a high step
+try:    move.l  d4,d0
+        asl.l   #2,d0
+        add.l   d4,d0
+        add.l   hx,d0
+        move.l  d5,d1
+        asl.l   #2,d1
+        add.l   d5,d1
+        add.l   hz,d1
+        bsr     ground
+        bmi.s   .no
+        sub.l   hy,d0
+        cmp.l   #STEPUP,d0
+        bgt.s   .no
+        add.l   d4,hx
+        add.l   d5,hz
+        moveq   #0,d0
+        rts
+.no:    moveq   #1,d0
+        rts
+
+game_fall:
+        move.l  hx,d0
+        move.l  hz,d1
+        bsr     ground
+        bpl.s   .g
+        move.l  hy,d0                   ; (should not happen: standing in a wall)
+.g:     tst.b   onground
+        beq.s   .air
+        tst.b   keys+$39                ; Space
+        bne.s   .jump
+        btst    #7,joy1
+        bne.s   .jump
+        move.l  hy,d1
+        sub.l   d0,d1
+        cmp.l   #6000,d1                ; the ground drops away: fall
+        bgt.s   .drop
+        move.l  d0,hy
+        rts
+.jump:  move.l  #JUMPV,hvy
+.drop:  sf      onground
+        rts
+.air:   sub.l   #GRAV,hvy
+        move.l  hy,d1
+        add.l   hvy,d1
+        cmp.l   d0,d1
+        bgt.s   .up
+        move.l  d0,d1                   ; landed
+        clr.l   hvy
+        st      onground
+.up:    move.l  d1,hy
+        rts
+
+; d0,d1 = x,z (16.16) -> d0 = ground height (16.16), N set for a wall
+ground: asr.l   #8,d0
+        asr.l   #8,d1
+        move.w  d0,d2
+        add.w   d0,d0
+        add.w   d2,d0
+        asr.w   #6,d0
+        add.w   #128,d0                 ; column 0..255
+        move.w  d1,d2
+        add.w   d1,d1
+        add.w   d2,d1
+        asr.w   #6,d1
+        add.w   #128,d1
+        lsl.w   #8,d1
+        move.b  d0,d1
+        move.l  H_HEIGHT(a6),a0
+        add.l   a6,a0
+        moveq   #0,d0
+        move.w  d1,d0
+        move.b  (a0,d0.l),d1
+        cmp.b   #255,d1
+        beq.s   .wall
+        moveq   #0,d0
+        move.b  d1,d0
+        moveq   #11,d1
+        lsl.l   d1,d0
+        sub.l   #32768,d0
+        moveq   #0,d1                   ; N clear
+        rts
+.wall:  moveq   #-1,d0
+        rts
+
+; ---- one picture -----------------------------------------------------------------
+render: move.w  cur,d0                  ; draw in the bitmap that is not displayed
+        eor.w   #1,d0
+        move.w  d0,back
+        lsl.w   #2,d0
+        lea     bufp,a0
+        move.l  (a0,d0.w),buf
+        lea     shown,a0
+        tst.w   back
+        beq.s   .s0
+        add.l   #2*CELLS,a0
+.s0:    move.l  a0,shownp
+        move.w  back,d0
+        mulu    #10,d0
+        add.l   #valid,d0
+        move.l  d0,validp
+
+        move.w  back,d0                 ; what the sprites left there
+        mulu    #NSLOT*SLOT,d0
+        add.l   #slots,d0
+        move.l  d0,slotp
+        move.l  validp,a0
+        move.w  view,d0
+        cmp.w   (a0),d0
+        sne     vchg                    ; this bitmap still shows another view
+
+; the hero in this view: column, rows of his feet and of the ground below, depth
+        move.l  hx,d0
+        move.l  hz,d1
+        bsr     proj
+        move.w  d2,h_sx
+        move.w  d0,h_vi
+        move.w  d6,h_scale
+        move.l  hy,d0
+        bsr     projy
+        move.w  d0,h_sy
+        move.l  hx,d0
+        move.l  hz,d1
+        bsr     ground
+        bpl.s   .gok
+        move.l  hy,d0
+.gok:   move.l  d0,h_gy
+        bsr     projy
+        move.w  d0,h_sg
+
+; the window follows the hero
+        move.w  h_sx,d0
+        sub.w   #SCRW/2,d0
+        bpl.s   .w0
+        moveq   #0,d0
+.w0:    cmp.w   #COLS*8-SCRW,d0
+        ble.s   .w1
+        move.w  #COLS*8-SCRW,d0
+.w1:    move.w  d0,wx
+        move.w  h_sg,d0
+        sub.w   #125,d0
+        bpl.s   .w2
+        moveq   #0,d0
+.w2:    cmp.w   #ROWS*8-SCRH,d0
+        ble.s   .w3
+        move.w  #ROWS*8-SCRH,d0
+.w3:    move.w  d0,wy
+
+; what each object will be in this picture, which ones must be drawn again
+        bsr     prep_coins
+        bsr     prep_hero
+        bsr     prep_hud
+        bsr     mark_dirty
+        ifnd    NOREST
+        bsr     restore
+        endc
+
+; tiles: the window in cells; only what was not already scanned for this view
+        move.w  wx,d0
+        lsr.w   #3,d0
+        and.w   #$fffe,d0               ; first column, even
+        move.w  wx,d2
+        add.w   #SCRW+15+15,d2          ; (16 more pixels are fetched when scrolled)
+        lsr.w   #3,d2
+        and.w   #$fffe,d2
+        cmp.w   #COLS,d2
+        bls.s   .c1
+        move.w  #COLS,d2
+.c1:    move.w  wy,d1
+        lsr.w   #3,d1
+        move.w  wy,d3
+        add.w   #SCRH+7,d3
+        lsr.w   #3,d3
+        cmp.w   #ROWS,d3
+        bls.s   .c3
+        move.w  #ROWS,d3
+.c3:    movem.w d0-d3,need              ; x0, y0, x1, y1 (ends excluded)
+        move.l  validp,a0               ; what this bitmap holds: view, x0, y0, x1, y1
+        move.w  view,d4
+        cmp.w   (a0),d4
+        bne     .all
+        cmp.w   6(a0),d0
+        bge     .all
+        cmp.w   2(a0),d2
+        ble     .all
+        cmp.w   8(a0),d1
+        bge     .all
+        cmp.w   4(a0),d3
+        ble     .all
+        move.w  4(a0),d3                ; rows above
+        sub.w   d1,d3
+        sub.w   d0,d2
+        lsr.w   #1,d2
+        bsr     scan
+        movem.w need,d0-d3              ; rows below
+        move.l  validp,a0
+        move.w  8(a0),d1
+        sub.w   d1,d3
+        sub.w   d0,d2
+        lsr.w   #1,d2
+        bsr     scan
+        movem.w need,d0-d3              ; columns on the left
+        move.l  validp,a0
+        move.w  2(a0),d2
+        sub.w   d0,d2
+        asr.w   #1,d2
+        sub.w   d1,d3
+        bsr     scan
+        movem.w need,d0-d3              ; columns on the right
+        move.l  validp,a0
+        move.w  6(a0),d0
+        sub.w   d0,d2
+        asr.w   #1,d2
+        sub.w   d1,d3
+        bsr     scan
+        bra.s   .scanned
+.all:   sub.w   d0,d2
+        lsr.w   #1,d2
+        sub.w   d1,d3
+        bsr     scan
+.scanned:
+        move.l  validp,a0
+        move.w  view,(a0)+
+        move.l  need,(a0)+
+        move.l  need+4,(a0)+
+
+; the coins behind the hero, the hero, the coins in front, the counter
+        moveq   #0,d0
+        bsr     drawcoins
+        bsr     drawhero
+        moveq   #1,d0
+        bsr     drawcoins
+        bsr     drawhud
+
+; show it: address of the window in the bitmap, pixel scroll, line skip
+.flip:  move.w  wy,d0
+        mulu    #STRIDE,d0
+        moveq   #0,d1
+        move.w  wx,d1
+        lsr.w   #4,d1
+        lsl.w   #3,d1
+        add.l   d1,d0
+        add.l   buf,d0
+        move.l  d0,flip_adr
+        move.w  wx,d1
+        and.w   #15,d1
+        move.b  d1,flip_hs
+        moveq   #(STRIDE-160)/2,d0
+        tst.w   d1
+        beq.s   .f0
+        subq.w  #4,d0                   ; the shifter reads 16 pixels more per line when scrolled
+.f0:    move.b  d0,flip_off
+        st      flip_req
+.fw:    addq.l  #1,idle
+        tst.b   flip_req
+        bne.s   .fw
+        move.w  back,cur
+        rts
+
+
+; d0,d1 = x,z (16.16) -> d2 = column in the view, d0 = depth index 0..2047, d6 = scale
+proj:   move.l  H_SINCOS(a6),a0
+        add.l   a6,a0
+        move.w  view,d2
+        lsl.w   #2,d2
+        move.w  (a0,d2.w),d4            ; sin
+        move.w  2(a0,d2.w),d5           ; cos
+        asr.l   #8,d0                   ; x * 256
+        asr.l   #8,d1
+        move.w  d0,d2
+        muls    d5,d2
+        move.w  d1,d3
+        muls    d4,d3
+        sub.l   d3,d2
+        asl.l   #2,d2
+        swap    d2                      ; u = x cos - z sin (across)
+        muls    d4,d0
+        muls    d5,d1
+        add.l   d1,d0
+        asl.l   #2,d0
+        swap    d0                      ; v = x sin + z cos (towards the camera)
+        asr.w   #2,d0
+        add.w   #1024,d0
+        bpl.s   .v0
+        moveq   #0,d0
+.v0:    cmp.w   #2047,d0
+        bls.s   .v1
+        move.w  #2047,d0
+.v1:    move.l  H_SCALE(a6),a0
+        add.l   a6,a0
+        move.w  d0,d1
+        add.w   d1,d1
+        move.w  (a0,d1.w),d6            ; scale = 256 F / d
+        muls    d6,d2
+        swap    d2
+        add.w   H_HALFW(a6),d2
+        rts
+
+; d0 = height (16.16), d6 = scale -> d0 = row in the view
+projy:  asr.l   #8,d0
+        neg.w   d0
+        add.w   H_CAMY(a6),d0
+        muls    d6,d0
+        swap    d0
+        sub.w   H_TOP(a6),d0
+        rts
+
+; The hero touches a coin: it is his.
+collect:
+        tst.w   hud_t
+        beq.s   .t0
+        subq.w  #1,hud_t
+.t0:    move.l  H_CLIST(a6),a2
+        add.l   a6,a2
+        move.w  (a2)+,d7
+        subq.w  #1,d7
+        lea     coin_on,a3
+        lea     coin_y,a4
+.loop:  tst.b   (a3)
+        beq     .next
+        move.w  (a2),d0
+        ext.l   d0
+        asl.l   #8,d0
+        sub.l   hx,d0
+        bpl.s   .a
+        neg.l   d0
+.a:     cmp.l   #36000,d0               ; 0.55 unit
+        bgt.s   .next
+        move.w  2(a2),d0
+        ext.l   d0
+        asl.l   #8,d0
+        sub.l   hz,d0
+        bpl.s   .b
+        neg.l   d0
+.b:     cmp.l   #36000,d0
+        bgt.s   .next
+        move.l  (a4),d0
+        sub.l   hy,d0                   ; coin above his feet by -0.7 .. 1.0
+        cmp.l   #65536,d0
+        bgt.s   .next
+        cmp.l   #-45000,d0
+        blt.s   .next
+        sf      (a3)
+        addq.w  #1,coins_got
+        move.w  #150,hud_t              ; the counter shows for 3 seconds
+        move.w  coins_got,d0
+        move.w  #$60,d1                 ; a higher note for the last one
+        move.l  H_CLIST(a6),a0
+        add.l   a6,a0
+        cmp.w   (a0),d0
+        bne.s   .snd
+        move.l  vblcount,d0
+        sub.l   t_start,d0
+        move.l  d0,t_done
+        moveq   #$30,d1
+.snd:   bsr.s   beep
+.next:  addq.l  #1,a3
+        addq.l  #4,a4
+        addq.l  #4,a2
+        dbra    d7,.loop
+        rts
+
+; A short note on PSG channel A (d1 = period), fading out with the envelope.
+beep:   move.w  sr,-(sp)
+        or.w    #$0700,sr
+        lea     $ffff8800.w,a0
+        move.b  #7,(a0)                 ; mixer: tone A on, noise A off, ports untouched
+        move.b  (a0),d0
+        and.b   #$fe,d0
+        or.b    #$08,d0
+        move.b  d0,2(a0)
+        clr.b   (a0)
+        move.b  d1,2(a0)
+        move.b  #1,(a0)
+        clr.b   2(a0)
+        move.b  #8,(a0)
+        move.b  #$10,2(a0)              ; volume by the envelope
+        move.b  #11,(a0)
+        clr.b   2(a0)
+        move.b  #12,(a0)
+        move.b  #$14,2(a0)
+        move.b  #13,(a0)
+        clr.b   2(a0)                   ; shape 0: one decay
+        move.w  (sp)+,sr
+        rts
+
+; ---- objects -------------------------------------------------------------------
+; For each object and each bitmap a slot says what is drawn there: sprite record
+; (0 = nothing), top left pixel, block of cells covered. A coin that did not
+; change and that nothing else touches is left alone: it is part of the bitmap,
+; and the hardware scrolls it with the rest.
+
+; Coins: where they are in this view (kept until the view changes), then what
+; each one wants to be in this picture.
+prep_coins:
+        move.w  view,d0
+        cmp.w   c_view,d0
+        beq.s   .known
+        move.w  d0,c_view
+        clr.w   c_i
+.proj:  move.w  c_i,d7
+        cmp.w   ncoins,d7
+        bhs.s   .known
+        lsl.w   #2,d7
+        move.l  H_CLIST(a6),a2
+        add.l   a6,a2
+        move.w  2(a2,d7.w),d0
+        move.w  4(a2,d7.w),d1
+        ext.l   d0
+        ext.l   d1
+        asl.l   #8,d0
+        asl.l   #8,d1
+        bsr     proj
+        move.w  c_i,d7
+        add.w   d7,d7
+        lea     c_sxs,a0
+        move.w  d2,(a0,d7.w)
+        lea     c_vis,a0
+        move.w  d0,(a0,d7.w)
+        lea     c_scs,a0
+        move.w  d6,(a0,d7.w)
+        addq.w  #1,c_i
+        bra.s   .proj
+.known: lea     want,a5
+        clr.w   c_i
+.loop:  move.w  c_i,d7
+        cmp.w   ncoins,d7
+        bhs     .end
+        clr.l   S_REC(a5)
+        lea     coin_on,a0
+        tst.b   (a0,d7.w)
+        beq     .next
+        add.w   d7,d7
+        lea     c_sxs,a0
+        move.w  (a0,d7.w),d2
+        move.w  d2,d3
+        sub.w   wx,d3
+        cmp.w   #-24,d3
+        blt     .next
+        cmp.w   #SCRW+24,d3
+        bgt     .next
+        lea     c_scs,a0
+        move.w  (a0,d7.w),d6
+        add.w   d7,d7
+        lea     coin_y,a0
+        move.l  (a0,d7.w),d0
+        move.w  vblcount+2,d1           ; it floats up and down, each coin in its own time
+        lsr.w   #2,d1
+        add.w   d7,d1
+        add.w   c_i,d1
+        and.w   #31,d1
+        cmp.w   #15,d1
+        bls.s   .bob
+        eor.w   #31,d1
+.bob:   mulu    #500,d1
+        add.l   d1,d0
+        bsr     projy
+        move.w  d0,d1
+        sub.w   wy,d0
+        cmp.w   #-8,d0
+        blt     .next
+        cmp.w   #SCRH+48,d0
+        bgt     .next
+        move.w  c_i,d7
+        add.w   d7,d7
+        lea     c_vis,a0
+        move.w  (a0,d7.w),d0
+        move.l  H_SIZE(a6),a0
+        add.l   a6,a0
+        moveq   #0,d3
+        move.b  (a0,d0.w),d3
+        lsl.w   #2,d3
+        move.w  vblcount+2,d4           ; and turns
+        lsr.w   #3,d4
+        add.w   c_i,d4
+        and.w   #3,d4
+        add.w   d4,d3
+        lsl.w   #2,d3
+        move.l  H_COIN(a6),a0
+        add.l   a6,a0
+        move.l  (a0,d3.w),a0
+        add.l   a6,a0
+        move.l  a0,S_REC(a5)
+        move.w  d2,d0
+        sub.w   4(a0),d0
+        sub.w   6(a0),d1
+        move.w  d0,S_X(a5)
+        move.w  d1,S_Y(a5)
+        lea     S_RECT(a5),a1
+        bsr     rect_init
+        bsr     rect_add
+.next:  lea     SLOT(a5),a5
+        addq.w  #1,c_i
+        bra     .loop
+.end:   rts
+
+; The hero: size and depth, shadow on dry ground, rows hidden by water, sprite.
+prep_hero:
+        lea     want+HS,a5
+        move.w  h_vi,d0
+        move.l  H_SIZE(a6),a0
+        add.l   a6,a0
+        moveq   #0,d1
+        move.b  (a0,d0.w),d1
+        move.w  d1,h_size
+        move.l  H_DEPTH(a6),a0
+        add.l   a6,a0
+        move.b  (a0,d0.w),d1
+        move.w  d1,h_depth
+        lea     S_RECT(a5),a1
+        bsr     rect_init
+        clr.w   h_clip
+        clr.l   h_shrec
+        move.l  h_gy,d0
+        bpl.s   .dry
+        tst.b   onground
+        beq     .noshad
+        neg.l   d0                      ; standing in water: rows below the surface
+        asr.l   #8,d0
+        mulu    h_scale,d0
+        swap    d0
+        move.w  d0,h_clip
+        bra     .noshad
+.dry:
+        move.l  H_SHAD(a6),a0
+        add.l   a6,a0
+        move.w  h_size,d0
+        lsl.w   #3,d0
+        move.w  h_sx,d1
+        add.w   h_sg,d1
+        and.w   #1,d1                   ; pattern locked to the picture, not to the sprite
+        lsl.w   #2,d1
+        add.w   d1,d0
+        move.l  (a0,d0.w),a0
+        add.l   a6,a0
+        move.w  h_sx,d0
+        sub.w   4(a0),d0
+        move.w  h_sg,d1
+        sub.w   6(a0),d1
+        move.l  a0,h_shrec
+        move.w  d0,h_shx
+        move.w  d1,h_shy
+        lea     want+HS+S_RECT,a1
+        bsr     rect_add
+.noshad:
+        move.w  view,d0                 ; which side of the hero the camera sees
+        sub.w   heading,d0
+        and.w   #31,d0
+        addq.w  #2,d0
+        lsr.w   #2,d0
+        and.w   #7,d0
+        moveq   #3,d1                   ; pose: jump, walk 1 / 2, stand
+        tst.b   onground
+        beq.s   .pose
+        moveq   #0,d1
+        move.w  walktick,d2
+        cmp.w   lasttick,d2
+        beq.s   .pose
+        move.w  d2,lasttick
+        lsr.w   #3,d2
+        and.w   #1,d2
+        moveq   #1,d1
+        add.w   d2,d1
+.pose:  lsl.w   #2,d0
+        add.w   d1,d0
+        move.w  h_size,d1
+        lsl.w   #5,d1
+        add.w   d1,d0
+        lsl.w   #2,d0
+        move.l  H_SPR(a6),a0
+        add.l   a6,a0
+        move.l  (a0,d0.w),a0
+        add.l   a6,a0
+        move.w  h_sx,d0
+        sub.w   4(a0),d0
+        move.w  h_sy,d1
+        sub.w   6(a0),d1
+        move.l  a0,S_REC(a5)
+        move.w  d0,S_X(a5)
+        move.w  d1,S_Y(a5)
+        lea     S_RECT(a5),a1
+        bra     rect_add
+
+; The counter, while it shows: top left corner of the window.
+prep_hud:
+        lea     want+US,a5
+        clr.l   S_REC(a5)
+        tst.w   hud_t
+        beq.s   .none
+        moveq   #1,d0
+        move.l  d0,S_REC(a5)
+        move.l  wx,S_X(a5)              ; (window x and y)
+        move.w  wx,d0
+        addq.w  #5,d0
+        lsr.w   #3,d0
+        move.w  wx,d2
+        add.w   #55,d2
+        lsr.w   #3,d2
+        cmp.w   #COLS-1,d2
+        bls.s   .x
+        move.w  #COLS-1,d2
+.x:     move.w  wy,d1
+        addq.w  #4,d1
+        lsr.w   #3,d1
+        move.w  wy,d3
+        add.w   #20,d3
+        lsr.w   #3,d3
+        cmp.w   #ROWS-1,d3
+        bls.s   .y
+        move.w  #ROWS-1,d3
+.y:     movem.w d0-d3,S_RECT(a5)
+.none:  rts
+
+; Which slots of this bitmap must be drawn again: the hero and the counter always,
+; a coin when it changed or when something drawn again touches it.
+mark_dirty:
+        lea     dirty,a2
+        move.l  slotp,a3
+        lea     want,a4
+        moveq   #MAXC-1,d7
+.c:     moveq   #0,d0
+        move.l  S_REC(a3),d1
+        cmp.l   S_REC(a4),d1
+        bne.s   .d1
+        tst.l   d1
+        beq.s   .d0                     ; not there, not wanted
+        tst.b   vchg
+        bne.s   .d1
+        move.l  S_X(a3),d1
+        cmp.l   S_X(a4),d1
+        beq.s   .d0
+.d1:    moveq   #1,d0
+.d0:    move.b  d0,(a2)+
+        lea     SLOT(a3),a3
+        lea     SLOT(a4),a4
+        dbra    d7,.c
+        move.b  #1,(a2)+
+        move.b  #1,(a2)+
+        move.l  slotp,a3
+        lea     dirty,a2
+        moveq   #MAXC-1,d7
+.k:     tst.b   (a2)
+        bne.s   .kn
+        tst.l   S_REC(a3)
+        beq.s   .kn
+        move.l  slotp,a0                ; against the old and new places of each changed one
+        lea     want,a1
+        lea     dirty,a4
+        moveq   #NSLOT-1,d6
+.j:     cmp.b   #1,(a4)+
+        bne.s   .jn
+        tst.l   S_REC(a0)
+        beq.s   .jw
+        lea     S_RECT(a0),a5
+        bsr.s   isect
+        bne.s   .hit
+.jw:    tst.l   S_REC(a1)
+        beq.s   .jn
+        lea     S_RECT(a1),a5
+        bsr.s   isect
+        bne.s   .hit
+.jn:    lea     SLOT(a0),a0
+        lea     SLOT(a1),a1
+        dbra    d6,.j
+        bra.s   .kn
+.hit:   move.b  #2,(a2)
+.kn:    addq.l  #1,a2
+        lea     SLOT(a3),a3
+        dbra    d7,.k
+        rts
+
+; a5 = block of cells, a3 = slot: NE if they meet
+isect:  moveq   #0,d0
+        move.w  S_RECT+4(a3),d1
+        cmp.w   (a5),d1
+        blt.s   .no
+        move.w  4(a5),d1
+        cmp.w   S_RECT(a3),d1
+        blt.s   .no
+        move.w  S_RECT+6(a3),d1
+        cmp.w   2(a5),d1
+        blt.s   .no
+        move.w  6(a5),d1
+        cmp.w   S_RECT+2(a3),d1
+        blt.s   .no
+        moveq   #1,d0
+.no:    tst.w   d0
+        rts
+
+; The scenery comes back where the slots to draw again were.
+restore:
+        move.l  slotp,a3
+        lea     dirty,a2
+        moveq   #NSLOT-1,d7
+.l:     tst.b   (a2)+
+        beq.s   .n
+        tst.l   S_REC(a3)
+        beq.s   .n
+        clr.l   S_REC(a3)
+        movem.w S_RECT(a3),d0-d3
+        cmp.w   d0,d2
+        blt.s   .n
+        movem.l d7/a2-a3,-(sp)
+        move.w  d1,d4
+        mulu    #COLS,d4
+        add.w   d0,d4
+        add.w   d4,d4
+        move.l  shownp,a1
+        add.w   d4,a1
+        sub.w   d0,d2                   ; columns - 1
+        sub.w   d1,d3                   ; rows - 1
+        move.w  d3,d6
+.sr:    move.l  a1,a2
+        move.w  d2,d4
+.sc:    move.w  #$ffff,(a2)+            ; "not the tile of the map": scan draws it
+        dbra    d4,.sc
+        lea     COLS*2(a1),a1
+        dbra    d6,.sr
+        add.w   d0,d2                   ; scan takes whole pairs of columns
+        and.w   #$fffe,d0
+        or.w    #1,d2
+        sub.w   d0,d2
+        addq.w  #1,d2
+        lsr.w   #1,d2
+        addq.w  #1,d3
+        bsr     scan
+        movem.l (sp)+,d7/a2-a3
+.n:     lea     SLOT(a3),a3
+        dbra    d7,.l
+        rts
+
+; a5 = wanted slot: copied to the bitmap's slot; a0 = record, d0,d1 = pixel
+putslot:
+        move.l  a5,d0
+        sub.l   #want,d0
+        move.l  slotp,a1
+        add.l   d0,a1
+        move.l  (a5),(a1)+
+        move.l  4(a5),(a1)+
+        move.l  a1,rectp
+        move.l  8(a5),(a1)+
+        move.l  12(a5),(a1)+
+        move.l  S_REC(a5),a0
+        move.w  S_X(a5),d0
+        move.w  S_Y(a5),d1
+        rts
+
+; d0 = 0: the coins behind the hero, 1: those in front (only the ones to draw again)
+drawcoins:
+        move.w  d0,c_pass
+        clr.w   c_i
+.l:     move.w  c_i,d7
+        cmp.w   ncoins,d7
+        bhs     .e
+        lea     dirty,a0
+        tst.b   (a0,d7.w)
+        beq     .n
+        move.w  d7,d0
+        lsl.w   #4,d0
+        lea     want,a5
+        add.w   d0,a5
+        tst.l   S_REC(a5)
+        beq     .n
+        add.w   d7,d7
+        lea     c_vis,a0
+        move.w  (a0,d7.w),d0
+        cmp.w   h_vi,d0
+        sgt     d1
+        and.w   #1,d1
+        cmp.w   c_pass,d1
+        bne     .n
+        move.l  H_DEPTH(a6),a1
+        add.l   a6,a1
+        moveq   #0,d3
+        move.b  (a1,d0.w),d3
+        move.w  d3,o_depth
+        bsr     putslot
+        bsr     sprite
+        bsr     occlude
+.n:     addq.w  #1,c_i
+        bra     .l
+.e:     rts
+
+drawhero:
+        lea     want+HS,a5
+        bsr     putslot
+        move.l  h_shrec,d2
+        beq.s   .nosh
+        move.l  d2,a0
+        move.w  h_shx,d0
+        move.w  h_shy,d1
+        bsr     shadow
+        lea     want+HS,a5
+        move.l  S_REC(a5),a0
+        move.w  S_X(a5),d0
+        move.w  S_Y(a5),d1
+.nosh:  move.w  h_clip,cliprows
+        ifnd    NOSPR
+        bsr     sprite
+        endc
+        clr.w   cliprows
+        move.w  h_depth,o_depth
+        ifnd    NOOCC
+        bra     occlude
+        else
+        rts
+        endc
+
+drawhud:
+        lea     want+US,a5
+        tst.l   S_REC(a5)
+        beq.s   .e
+        bsr     putslot
+        moveq   #0,d0                   ; coin, found, /, total
+        moveq   #5,d1
+        bsr.s   .one
+        move.w  coins_got,d0
+        addq.w  #1,d0
+        moveq   #23,d1
+        bsr.s   .one
+        moveq   #11,d0
+        moveq   #31,d1
+        bsr.s   .one
+        move.w  ncoins,d0
+        addq.w  #1,d0
+        moveq   #39,d1
+.one:   lsl.w   #2,d0
+        move.l  H_HUD(a6),a0
+        add.l   a6,a0
+        move.l  (a0,d0.w),a0
+        add.l   a6,a0
+        move.w  d1,d0
+        add.w   wx,d0
+        sub.w   4(a0),d0
+        move.w  wy,d1
+        addq.w  #4,d1
+        sub.w   6(a0),d1
+        bra     sprite
+.e:     rts
+
+; a1 = block of cells: empty
+rect_init:
+        move.w  #COLS,(a1)
+        move.w  #ROWS,2(a1)
+        move.w  #-1,4(a1)
+        move.w  #-1,6(a1)
+        rts
+; a1 = block of cells, extended to hold the sprite a0 at pixel d0,d1 (all kept)
+rect_add:
+        movem.l d0-d3,-(sp)
+        move.w  (a0),d2                 ; words wide: one more is touched by the shift
+        lsl.w   #4,d2
+        add.w   d0,d2
+        subq.w  #1,d2                   ; last pixel column
+        move.w  2(a0),d3
+        add.w   d1,d3
+        subq.w  #1,d3                   ; last row
+        asr.w   #3,d0
+        asr.w   #3,d1
+        asr.w   #3,d2
+        asr.w   #3,d3
+        tst.w   d0
+        bpl.s   .a
+        moveq   #0,d0
+.a:     tst.w   d1
+        bpl.s   .b
+        moveq   #0,d1
+.b:     cmp.w   #COLS-1,d2
+        ble.s   .c
+        move.w  #COLS-1,d2
+.c:     cmp.w   #ROWS-1,d3
+        ble.s   .d
+        move.w  #ROWS-1,d3
+.d:     cmp.w   (a1),d0
+        bge.s   .e
+        move.w  d0,(a1)
+.e:     cmp.w   2(a1),d1
+        bge.s   .f
+        move.w  d1,2(a1)
+.f:     cmp.w   4(a1),d2
+        ble.s   .g
+        move.w  d2,4(a1)
+.g:     cmp.w   6(a1),d3
+        ble.s   .h
+        move.w  d3,6(a1)
+.h:     movem.l (sp)+,d0-d3
+        rts
+
+; Scenery nearer than the object just drawn: put those tiles back over it.
+occlude:
+        tst.w   o_depth
+        beq     .oend
+        move.l  H_TILES(a6),a3
+        add.l   a6,a3
+        move.l  rectp,a0
+        move.w  (a0),d0
+        move.w  2(a0),d1
+        move.w  4(a0),d2
+        move.w  6(a0),d3
+        cmp.w   d0,d2
+        blt     .oend
+        bsr     mapptr
+        move.l  a0,a2                   ; map of the view
+        move.l  H_COVER(a6),a4
+        add.l   a6,a4
+        move.w  view,d4
+        mulu    #CELLS,d4
+        add.l   d4,a4                   ; depths of the view
+        move.w  d1,d4
+        mulu    #COLS,d4
+        add.w   d0,d4                   ; first cell
+        sub.w   d0,d2                   ; columns - 1
+        sub.w   d1,d3                   ; rows - 1
+        move.w  d0,d5                   ; first column
+        move.l  buf,a5
+        mulu    #8*STRIDE,d1
+        add.l   d1,a5                   ; bitmap line of the row
+        move.b  o_depth+1,d7
+        subq.b  #MARGIN,d7
+.orow:  move.w  d4,-(sp)
+        move.w  d5,-(sp)
+        move.w  d2,d6
+.ocol:  cmp.b   (a4,d4.w),d7            ; hero depth - margin > cell depth: hidden
+        bls.s   .onext
+        move.w  d4,d0
+        add.w   d0,d0
+        moveq   #0,d1
+        move.w  (a2,d0.w),d1
+        lsl.l   #5,d1
+        lea     (a3,d1.l),a0            ; tile
+        move.w  d5,d0
+        lsr.w   #1,d0
+        lsl.w   #3,d0
+        lea     (a5,d0.w),a1
+        btst    #0,d5
+        beq.s   .oeven
+        addq.l  #1,a1
+.oeven: movem.l d2-d3,-(sp)
+        movem.l (a0)+,d0-d3
+        movep.l d0,0(a1)
+        movep.l d1,STRIDE(a1)
+        movep.l d2,2*STRIDE(a1)
+        movep.l d3,3*STRIDE(a1)
+        movem.l (a0)+,d0-d3
+        movep.l d0,4*STRIDE(a1)
+        movep.l d1,5*STRIDE(a1)
+        movep.l d2,6*STRIDE(a1)
+        movep.l d3,7*STRIDE(a1)
+        movem.l (sp)+,d2-d3
+.onext: addq.w  #1,d4
+        addq.w  #1,d5
+        dbra    d6,.ocol
+        move.w  (sp)+,d5
+        move.w  (sp)+,d4
+        add.w   #COLS,d4
+        lea     8*STRIDE(a5),a5
+        dbra    d3,.orow
+.oend:  rts
+
+; Tiles: draws the cells of a block whose tile number is not the one already there.
+; d0 = first column (even), d1 = first row, d2 = pairs of columns, d3 = rows.
+scan:   tst.w   d2
+        ble     .none
+        tst.w   d3
+        ble     .none
+        move.w  d1,d4
+        mulu    #COLS,d4
+        add.w   d0,d4
+        add.l   d4,d4                   ; offset in a map
+        bsr     mapptr
+        move.l  a0,a2
+        add.l   d4,a2
+        move.l  shownp,a4
+        add.l   d4,a4
+        move.l  buf,a1
+        mulu    #8*STRIDE,d1
+        add.l   d1,a1
+        add.w   d0,d0
+        add.w   d0,d0
+        add.w   d0,a1                   ; + column / 2 * 8
+        move.w  d2,d6
+        move.w  d2,d4
+        lsl.w   #3,d4
+        neg.w   d4
+        add.w   #8*STRIDE,d4            ; bitmap: to the next row of cells
+        move.w  #COLS,d0
+        sub.w   d2,d0
+        sub.w   d2,d0
+        add.w   d0,d0
+        move.w  d0,a5                   ; maps: to the next row
+        move.w  d3,d5
+        subq.w  #1,d5
+        subq.w  #1,d6
+        move.w  d6,-(sp)
+        move.l  H_TILES(a6),a3
+        add.l   a6,a3
+.row:   move.w  (sp),d6
+.pair:  TILE    0
+        TILE    1
+        addq.l  #8,a1
+        dbra    d6,.pair
+        add.w   d4,a1
+        add.w   a5,a2
+        add.w   a5,a4
+        dbra    d5,.row
+        addq.l  #2,sp
+.none:  rts
+
+; a0 = map of the current view
+mapptr: move.l  H_MAPS(a6),a0
+        add.l   a6,a0
+        move.l  d0,-(sp)
+        move.w  view,d0
+        mulu    #CELLS*2,d0
+        add.l   d0,a0
+        move.l  (sp)+,d0
+        rts
+
+; a0 = record, d0,d1 = top left pixel in the view -> a0 = rows, a1 = bitmap, d7 = shift,
+; d5 = rows - 1, d4 = words - 1, d3 = line skip. Z set if nothing to draw.
+sprset: move.w  d0,d7
+        and.w   #15,d7
+        asr.w   #4,d0
+        bmi.s   .out
+        cmp.w   #COLS/2-4,d0
+        bgt.s   .out
+        cmp.w   #-GUARD,d1
+        blt.s   .out
+        cmp.w   #ROWS*8,d1
+        bgt.s   .out
+        lsl.w   #3,d0
+        muls    #STRIDE,d1
+        move.l  buf,a1
+        add.l   d1,a1
+        add.w   d0,a1
+        move.w  (a0)+,d4
+        move.w  (a0)+,d5
+        addq.l  #4,a0
+        move.w  d4,d3
+        lsl.w   #3,d3
+        neg.w   d3
+        add.w   #STRIDE,d3
+        subq.w  #1,d4
+        subq.w  #1,d5
+        sub.w   cliprows,d5             ; rows not drawn at the bottom (hero in water)
+        bmi.s   .out
+        moveq   #1,d0
+        rts
+.out:   moveq   #0,d0
+        rts
+
+        ifnd    NOBLIT
+; Masked 16-colour sprite at any pixel, with the STE's BLiTTER. A record holds,
+; per row and per 16-pixel column, a mask word and 4 bitplane words: the source
+; goes 10 bytes forward to stay in the same plane. Per bitplane, one job ANDs the
+; mask into the bitmap and one ORs the picture; SKEW shifts, the ENDMASKs keep
+; what is left and right of the sprite. HOG mode: the CPU waits (2 400 cycles at most).
+sprite: bsr     sprset
+        beq.s   .end
+        moveq   #10,d6
+        bsr.s   blitset
+        lea     2(a0),a3                ; first bitplane
+        moveq   #3,d2
+.plane: move.l  a0,$ffff8a24.w          ; source: the mask
+        move.l  a1,$ffff8a32.w
+        move.w  d5,(a2)                 ; lines
+        move.b  #1,$ffff8a3b.w          ; S AND D
+        move.b  #$c0,$ffff8a3c.w        ; start, HOG
+        move.l  a3,$ffff8a24.w          ; source: this bitplane
+        move.l  a1,$ffff8a32.w
+        move.w  d5,(a2)
+        move.b  #7,$ffff8a3b.w          ; S OR D
+        move.b  #$c0,$ffff8a3c.w
+        addq.l  #2,a3
+        addq.l  #2,a1
+        dbra    d2,.plane
+.end:   rts
+
+; Shadow: mask only (a black checkerboard), ANDed into the 4 bitplanes
+shadow: bsr     sprset
+        beq.s   .end
+        moveq   #2,d6
+        bsr.s   blitset
+        move.b  #1,$ffff8a3b.w          ; S AND D
+        moveq   #3,d2
+.plane: move.l  a0,$ffff8a24.w
+        move.l  a1,$ffff8a32.w
+        move.w  d5,(a2)
+        move.b  #$c0,$ffff8a3c.w
+        addq.l  #2,a1
+        dbra    d2,.plane
+.end:   rts
+
+; Everything that is the same for all the jobs of a sprite: after sprset, d6 =
+; bytes from a source word to the next. Gives d5 = lines, a2 = Y count register.
+blitset:
+        lea     $ffff8a20.w,a2
+        addq.w  #1,d5
+        addq.w  #1,d4                   ; words per line
+        move.w  d6,(a2)+                ; source X increment
+        move.w  d6,(a2)+                ; source Y increment (the last word of a line is not read
+        addq.l  #4,a2                   ;   again when shifted: NFSR)
+        moveq   #-1,d0
+        moveq   #-1,d1
+        tst.w   d7
+        beq.s   .whole
+        lsr.w   d7,d0                   ; ENDMASK 1: right of the shift
+        move.w  d0,d1
+        not.w   d1                      ; ENDMASK 3: the bits pushed into one more word
+        addq.w  #1,d4
+        or.w    #$40,d7                 ; NFSR
+.whole: move.w  d0,(a2)+
+        move.w  #$ffff,(a2)+
+        move.w  d1,(a2)+
+        move.w  #8,(a2)+                ; destination X increment: next 16 pixels, same plane
+        move.w  d4,d0
+        subq.w  #1,d0
+        lsl.w   #3,d0
+        neg.w   d0
+        add.w   #STRIDE,d0
+        move.w  d0,(a2)+                ; destination Y increment
+        addq.l  #4,a2
+        move.w  d4,(a2)+                ; X count
+        move.b  #2,$ffff8a3a.w          ; HOP: source
+        move.b  d7,$ffff8a3d.w          ; SKEW, NFSR
+        rts
+
+        else
+; Masked 16-colour sprite at any pixel: per 16-pixel column, a mask word and
+; 4 bitplane words, rotated into two screen words.
+sprite: bsr     sprset
+        beq     .end
+        moveq   #-1,d6
+.row:   move.w  d4,d2
+.col:   move.w  (a0)+,d0
+        cmp.w   d6,d0                   ; nothing in this column: skip it
+        bne.s   .draw
+        addq.l  #8,a0
+        addq.l  #8,a1
+        dbra    d2,.col
+        bra.s   .next
+.draw:  swap    d0
+        move.w  d6,d0
+        ror.l   d7,d0                   ; mask over two words
+        swap    d0
+        and.w   d0,(a1)
+        and.w   d0,2(a1)
+        and.w   d0,4(a1)
+        and.w   d0,6(a1)
+        swap    d0
+        and.w   d0,8(a1)
+        and.w   d0,10(a1)
+        and.w   d0,12(a1)
+        and.w   d0,14(a1)
+        rept    4
+        moveq   #0,d1
+        move.w  (a0)+,d1
+        swap    d1
+        lsr.l   d7,d1
+        or.w    d1,8(a1)
+        swap    d1
+        or.w    d1,(a1)+
+        endr
+        dbra    d2,.col
+.next:  add.w   d3,a1
+        dbra    d5,.row
+.end:   rts
+
+; Shadow: mask only (a black checkerboard)
+shadow: bsr     sprset
+        beq.s   .end
+        moveq   #-1,d6
+.row:   move.w  d4,d2
+.col:   move.w  (a0)+,d0
+        swap    d0
+        move.w  d6,d0
+        ror.l   d7,d0
+        swap    d0
+        and.w   d0,(a1)+
+        and.w   d0,(a1)+
+        and.w   d0,(a1)+
+        and.w   d0,(a1)+
+        swap    d0
+        and.w   d0,(a1)
+        and.w   d0,2(a1)
+        and.w   d0,4(a1)
+        and.w   d0,6(a1)
+        dbra    d2,.col
+        add.w   d3,a1
+        dbra    d5,.row
+.end:   rts
+
+        endc
+
+; ---- text ------------------------------------------------------------------------
+print:  move.l  (sp)+,a0
+        move.l  (sp)+,d0
+        move.l  a0,-(sp)
+        move.l  d0,-(sp)
+        move.w  #9,-(sp)                ; Cconws
+        trap    #1
+        addq.l  #6,sp
+        rts
+
+waitkey:
+        move.w  #7,-(sp)                ; Crawcin
+        trap    #1
+        addq.l  #2,sp
+        rts
+
+decimal:
+        lea     numbuf+12,a0
+        clr.b   -(a0)
+.dig:   move.l  d0,d1
+        clr.w   d1
+        swap    d1
+        divu    #10,d1
+        move.w  d1,d2
+        move.w  d0,d1
+        divu    #10,d1
+        move.w  d2,d0
+        swap    d0
+        move.w  d1,d0
+        swap    d1
+        add.b   #"0",d1
+        move.b  d1,-(a0)
+        tst.l   d0
+        bne.s   .dig
+        move.l  a0,-(sp)
+        bsr     print
+        rts
+
+        ifd     SCRIPT
+script_k: dc.b  $48,$50,$4b,$4d,$39,$3b,$3c,0
+        include "script.i"
+        endc
+ikbd_off: dc.b  $12
+ikbd_on:  dc.b  $08
+msg_title:
+        dc.b    27,"E",27,"f","BXWORLD "
+        VERSION
+        dc.b    " - a BX3D-style world, STE",13,10,10
+        dc.b    "The island is pre-rendered from 32",13,10
+        dc.b    "camera angles and stored as 8x8 tiles.",13,10,10
+        dc.b    "Arrows / joystick   walk",13,10
+        dc.b    "Space / fire        jump",13,10
+        dc.b    "F1  F2              turn the camera",13,10
+        dc.b    "Esc                 quit",13,10,10
+        dc.b    "Idea: BX3D for the NES, Benj Edwards",13,10,10
+        dc.b    "Press a key...",0
+msg_ste:
+        dc.b    "BXWORLD "
+        VERSION
+        dc.b    " needs an STE or Mega STE",13,10
+        dc.b    "with a colour monitor.",13,10,0
+msg_end1:
+        dc.b    27,"E","BXWORLD "
+        VERSION
+        dc.b    13,10,"pictures shown: ",0
+msg_end2:
+        dc.b    13,10,"VBLs elapsed:   ",0
+dumpname: dc.b "DUMP.BIN",0
+msg_end4:
+        dc.b    13,10,"Coins found:    ",0
+msg_end5:
+        dc.b    13,10,"All of them in  ",0
+msg_end6:
+        dc.b    " s",0
+msg_end3:
+        dc.b    13,10,"Press a key...",0
+        even
+
+        section data
+world:  incbin  "WORLD.BIN"
+        even
+
+        section bss
+old_ssp:   ds.l 1
+old_vbl:   ds.l 1
+old_ikbd:  ds.l 1
+old_pal:   ds.w 16
+old_vid:   ds.b 4
+vblcount:  ds.l 1
+t_start:   ds.l 1
+t_last:    ds.l 1
+n_frames:  ds.l 1                       ; (down to idle: written by the debug dump)
+n_vbl:     ds.l 1
+wx:        ds.w 1
+wy:        ds.w 1
+view:      ds.w 1
+cur:       ds.w 1
+idle:      ds.l 1                       ; turns of the loop that waits for the VBL
+flip_adr:  ds.l 1
+bufp:      ds.l 2
+buf:       ds.l 1
+shownp:    ds.l 1
+rectp:     ds.l 1
+hx:        ds.l 1                       ; hero, 16.16 world units
+hy:        ds.l 1
+hz:        ds.l 1
+hvy:       ds.l 1
+slots:     ds.b 2*NSLOT*SLOT            ; what each bitmap holds
+want:      ds.b NSLOT*SLOT              ; what this picture wants
+slotp:     ds.l 1
+h_shrec:   ds.l 1
+h_shx:     ds.w 1
+h_shy:     ds.w 1
+h_clip:    ds.w 1
+h_depth:   ds.w 1
+ncoins:    ds.w 1
+validp:    ds.l 1
+valid:     ds.w 2*5                     ; per bitmap: view, then the block of cells scanned for it
+need:      ds.w 4
+c_view:    ds.w 1
+hud_t:     ds.w 1
+c_sxs:     ds.w MAXC                    ; coins in the current view: column, depth index, scale
+c_vis:     ds.w MAXC
+c_scs:     ds.w MAXC
+h_gy:      ds.l 1
+t_done:    ds.l 1
+coin_y:    ds.l MAXC
+coins_got: ds.w 1
+c_pass:    ds.w 1
+c_i:       ds.w 1
+c_sx:      ds.w 1
+c_vi:      ds.w 1
+o_depth:   ds.w 1
+cliprows:  ds.w 1
+h_vi:      ds.w 1
+h_scale:   ds.w 1
+heading:   ds.w 1
+camcool:   ds.w 1
+walktick:  ds.w 1
+lasttick:  ds.w 1
+back:      ds.w 1
+h_sx:      ds.w 1
+h_sy:      ds.w 1
+h_sg:      ds.w 1
+h_size:    ds.w 1
+        ifd     SCRIPT
+script_p:  ds.l 1
+script_n:  ds.w 1
+script_end: ds.b 1
+           even
+        endc
+flip_req:  ds.b 1
+flip_hs:   ds.b 1
+flip_off:  ds.b 1
+onground:  ds.b 1
+joy1:      ds.b 1
+pkt_left:  ds.b 1
+pkt_joy:   ds.b 1
+           even
+keys:      ds.b 128
+coin_on:   ds.b MAXC
+dirty:     ds.b NSLOT
+vchg:      ds.b 1
+           even
+numbuf:    ds.b 12
+shown:     ds.w 2*CELLS                 ; tile number drawn in each cell of each bitmap
+bitmap0:   ds.b (ROWS*8+2*GUARD)*STRIDE+16
+bitmap1:   ds.b (ROWS*8+2*GUARD)*STRIDE+16
+           ds.l 1024
+stack_top:
