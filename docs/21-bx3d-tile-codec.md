@@ -219,9 +219,9 @@ per-pixel lighting and cast shadows of a 17 280-triangle mesh.
 
 The River Fork scheme itself, with an original island and hero: 32 pre-rendered views, a
 320 × 200 window that follows the hero, a camera that turns, a hero and coins placed in the
-picture as 3D points. **STE or Mega STE only, 4 MB, started from a hard disk** (the program is
-1.5 MB). Everything below is **verified in Hatari 2.4.1 only** (TOS 1.62 and 2.06); nothing has
-run on a real machine yet.
+picture as 3D points. **STE or Mega STE only, 2 MB**, from a hard disk or a floppy (1.2 MB, 483 KB
+once packed with UPX). The measurements below are from **Hatari 2.4.1 only** (TOS 1.62 and
+2.06). On real hardware: the owner reported version 0.0.2 "OK" on a Mega STE, without figures.
 
 ```sh
 make -C examples/bx3d-world          # build/bx3d-world/BXWORLD.PRG, about 2 minutes
@@ -290,9 +290,36 @@ formula with the height of the ground gives where the shadow goes.
 
 ### Measurements (Hatari 2.4.1, STE, 4 MB; emulator only)
 
-Data: 153 600 cells in the 32 views, 68 013 different tiles after dithering, 16 384 kept
-(22.4 dB against the rendered views); tiles 524 288 bytes, maps 307 200, depths 153 600,
-sprites 432 858; `WORLD.BIN` 1 491 930 bytes, program 1 500 004 bytes (591 116 bytes packed with `upx --best`: it then fits on a 720 KB floppy), BSS 454 722 bytes.
+Data: 153 600 cells in the 32 views, 68 013 different tiles after dithering.
+
+| Part | Bytes | With zlib (to see what packs) |
+|---|---|---|
+| Tiles, 8 192 × 32 (16 384: 524 288) | 262 144 | 185 000 for 16 384 |
+| Maps, 32 views × 4 800 words | 307 200 | 184 000 |
+| Depth per cell, 32 × 4 800 bytes | 153 600 | 43 000 |
+| Hero, 512 sprites | 412 824 | 119 000 |
+| Coins, counter, shadows | 20 000 | 4 400 |
+| Height map and tables | 73 900 | 14 700 |
+| Code | 7 724 | |
+| BSS: two bitmaps and their spare lines, cell maps | 423 988 | |
+| **In memory** | **1 661 498** | |
+
+The file is 1 237 860 bytes, 482 980 packed with `upx --best` (NRV): a 720 KB floppy holds it.
+
+- **Tiles: 16 384 → 8 192 costs 0.2 dB** (22.4 → 22.2 dB against the rendered views, both
+  dominated by the 16 colours and the dithering); edges are a little more blocky, seen side by
+  side only. `make TILES=16384` gives the larger library back.
+- **`upx --ultra-brute` (LZMA) is not usable**: 453 KB instead of 591 KB for version 0.0.2, but
+  the title was not reached after 2 minutes at 8 MHz; NRV unpacks in about 14 s (wall clock in
+  Hatari, 1.5 MB).
+- **2 MB**: a bare STE with TOS 1.62 leaves about 2 020 KB (computed from the addresses in the
+  GEMDOS trace). Version 0.0.2 (1 955 KB) started with 65 KB to spare; 0.0.3 leaves 360 KB for
+  a hard-disk driver and accessories. Demo played with `--mem 2048` on STE and Mega STE, from
+  the GEMDOS drive and packed from a floppy's AUTO folder.
+- **1 MB: not with this data set.** About 970 KB are free; the two bitmaps take 424 KB of them.
+  It would need all of: 16 views instead of 32, 4 096 tiles, half the sprite sizes and half the
+  poses, sprites clipped instead of spare lines (about 830 KB by the same arithmetic), or a
+  design with a single bitmap. Not tried.
 
 | Run | Pictures / VBLs | Cycles per picture |
 |---|---|---|
@@ -354,6 +381,6 @@ him 11 000, everything else 27 000.
 
 - A real STE. The points to check first are in the delivery's `TO_TEST.TXT`: the screen address
   written through the video counter, the BLiTTER sprites, the keyboard handler.
-- STF and less RAM (no hardware scrolling, no BLiTTER; the views alone need about 1 MB).
+- STF, and 1 MB (see the measurements above).
 - Sound beyond a beep, more than one height per place (bridges, caves), enemies.
 - The camera turns in 3.2 VBLs per picture: tiles are drawn one by one with `movep.l`.

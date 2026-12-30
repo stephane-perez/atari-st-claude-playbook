@@ -8,8 +8,8 @@
 ;
 ; Build: make (render.c -> pack_world.py -> route.py -> this file), or
 ;   vasmm68k_mot -Ftos -tos-flags=1 -no-opt -nosym -I<dir of WORLD.BIN and demo.i> -o BXWORLD.PRG world.s
-; Machine: STE or Mega STE, colour monitor, 2 MB of free RAM (tested with 4 MB only),
-; started from a hard disk (the program is 1.5 MB). Not for ST, TT or Falcon.
+; Machine: STE or Mega STE, colour monitor, 2 MB (1.7 MB of free RAM with 8192 tiles,
+; 1.9 MB with 16384). The program is 1.2 MB, 0.5 MB packed with UPX. Not for ST, TT or Falcon.
 ;
 ; Keys: arrows or joystick (port 1) walk, Space or fire jump,
 ;       F1 / F2 turn the camera, Esc quit. D on the title screen: the demo.
@@ -19,7 +19,7 @@
 ; NOHUD, NOCOIN, NOSPR, NOOCC, NOREST leave a part out, to measure what it costs.
 
 VERSION macro
-        dc.b    "0.0.2"
+        dc.b    "0.0.3"
         endm
 
 COLS    equ     96                      ; cells in a view (must match WORLD.BIN)
@@ -1897,7 +1897,7 @@ vchg:      ds.b 1
            even
 numbuf:    ds.b 12
 shown:     ds.w 2*CELLS                 ; tile number drawn in each cell of each bitmap
-bitmap0:   ds.b (ROWS*8+2*GUARD)*STRIDE+16
+bitmap0:   ds.b (ROWS*8+GUARD)*STRIDE      ; spare lines above; those below are bitmap1's
 bitmap1:   ds.b (ROWS*8+2*GUARD)*STRIDE+16
            ds.l 1024
 stack_top:

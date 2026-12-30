@@ -1,12 +1,14 @@
 # BXWORLD (docs/21): a BX3D-style world for the STE. Renders the island, packs it,
 # plans the demo route, assembles the engine.
-#   make -C examples/bx3d-world          -> build/bx3d-world/BXWORLD.PRG (about 1.5 MB)
+#   make -C examples/bx3d-world          -> build/bx3d-world/BXWORLD.PRG (about 1.2 MB)
 #   make -C examples/bx3d-world test     -> plays the demo in Hatari (needs tos/TOS162.IMG)
 # Needs a C compiler with OpenMP, Python 3 with numpy and Pillow, vasm.
 ROOT  ?= ../..
 VASM  ?= $(ROOT)/.tools/vasm/vasmm68k_mot
 OUT   ?= $(ROOT)/build/bx3d-world
-TILES ?= 16384
+# tiles in the library: 8192 runs on a 2 MB STE with room to spare; 16384 is a little
+# sharper and needs 262 KB more (it still starts on a bare 2 MB machine, 35 KB to spare)
+TILES ?= 8192
 CC    ?= cc
 
 all: $(OUT)/BXWORLD.PRG
