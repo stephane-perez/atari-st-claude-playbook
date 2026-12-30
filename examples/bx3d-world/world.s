@@ -19,7 +19,7 @@
 ; NOHUD, NOCOIN, NOSPR, NOOCC, NOREST leave a part out, to measure what it costs.
 
 VERSION macro
-        dc.b    "0.0.1"
+        dc.b    "0.0.2"
         endm
 
 COLS    equ     96                      ; cells in a view (must match WORLD.BIN)
@@ -109,6 +109,8 @@ start:  move.l  4(sp),a0
         trap    #1
         addq.l  #6,sp
         move.l  d0,old_ssp
+        move.b  $484.w,old_conterm      ; no key click, no key repeat until the end: a key still
+        and.b   #$fc,$484.w             ; held when the keyboard vector is taken would repeat for ever
 
         lea     world,a6                ; a6 = data, for the whole program
         move.l  $5a0.w,d0               ; cookie jar: _MCH must say STE (1.xxxx)
@@ -135,6 +137,12 @@ start:  move.l  4(sp),a0
         cmp.w   #ROWS,H_ROWS(a6)
         bne     not_ste
 
+        pea     ikbd_off(pc)            ; mouse off: only keys and joystick packets come
+        clr.w   -(sp)
+        move.w  #25,-(sp)               ; Ikbdws
+        trap    #14
+        addq.l  #8,sp
+        st      mouse_off
         pea     msg_title(pc)
         bsr     print
         ifnd    SCRIPT
@@ -198,12 +206,6 @@ start:  move.l  4(sp),a0
         dbra    d7,.coin
         move.l  #script,script_p
         clr.w   script_n
-
-        pea     ikbd_off(pc)            ; mouse off: only keys and joystick packets come
-        clr.w   -(sp)
-        move.w  #25,-(sp)               ; Ikbdws
-        trap    #14
-        addq.l  #8,sp
 
         move.w  #$2700,sr               ; save the hardware state, take the two vectors
         lea     $ffff8240.w,a0
@@ -278,11 +280,6 @@ loop:   move.l  vblcount,d0             ; one step of the game per VBL elapsed (
 .rp:    move.w  (a0)+,(a1)+
         dbra    d0,.rp
         move.w  #$2300,sr
-        pea     ikbd_on(pc)
-        clr.w   -(sp)
-        move.w  #25,-(sp)               ; Ikbdws: mouse back
-        trap    #14
-        addq.l  #8,sp
         pea     msg_end1(pc)
         bsr     print
         move.l  n_frames,d0
@@ -366,7 +363,15 @@ loop:   move.l  vblcount,d0             ; one step of the game per VBL elapsed (
         ifnd    SCRIPT
         bsr     waitkey
         endc
-quit:   move.l  old_ssp,-(sp)
+quit:   tst.b   mouse_off
+        beq.s   .nom
+        pea     ikbd_on(pc)
+        clr.w   -(sp)
+        move.w  #25,-(sp)               ; Ikbdws: mouse back
+        trap    #14
+        addq.l  #8,sp
+.nom:   move.b  old_conterm,$484.w      ; after the last key: TOS has seen it pressed and released
+        move.l  old_ssp,-(sp)
         move.w  #$20,-(sp)              ; back to user mode
         trap    #1
         addq.l  #6,sp
@@ -1814,6 +1819,8 @@ old_vbl:   ds.l 1
 old_ikbd:  ds.l 1
 old_pal:   ds.w 16
 old_vid:   ds.b 4
+old_conterm: ds.b 1
+mouse_off: ds.b 1
 vblcount:  ds.l 1
 t_start:   ds.l 1
 t_last:    ds.l 1

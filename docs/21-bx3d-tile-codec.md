@@ -292,7 +292,7 @@ formula with the height of the ground gives where the shadow goes.
 
 Data: 153 600 cells in the 32 views, 68 013 different tiles after dithering, 16 384 kept
 (22.4 dB against the rendered views); tiles 524 288 bytes, maps 307 200, depths 153 600,
-sprites 432 858; `WORLD.BIN` 1 491 930 bytes, program 1 499 964 bytes, BSS 454 722 bytes.
+sprites 432 858; `WORLD.BIN` 1 491 930 bytes, program 1 500 004 bytes (591 116 bytes packed with `upx --best`: it then fits on a 720 KB floppy), BSS 454 722 bytes.
 
 | Run | Pictures / VBLs | Cycles per picture |
 |---|---|---|
@@ -343,6 +343,12 @@ him 11 000, everything else 27 000.
    then run at once. A model of the rules in Python plans the route; the real program must end
    on the same coordinates: this compares two implementations of the rules, it does not prove
    either on real hardware.
+9. **A key still held when `$118` is taken repeats for ever.** TOS saw it pressed and never sees
+   it released, so its key repeat (timer C, still running) fills the buffer during the whole
+   game and afterwards: the end screen did not wait for its key (seen once in real time, every
+   time in fast forward where a key press lasts long in emulated time). Cure: clear bits 0 and 1
+   of `conterm` (`$484`: key click, key repeat) at the start, give the byte back after the last
+   key of the end screen. The mouse is switched off (IKBD `$12`) from the title to that last key.
 
 ### Not done
 
