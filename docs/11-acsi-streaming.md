@@ -133,6 +133,8 @@ syntax and `--help`**, not re-run end to end.
 
 - Atari Compendium, DMA chip description (mode register bits, sector count register, `flock`,
   address load order) — `dma.txt` as mirrored on discmaster.textfiles.com.
+  The book's own memory map draws the sector count select on bit 6 instead of bit 4: an error
+  (`docs/21`).
 - Atari-Wiki, ACSI page: 6-byte command block layout and the command sequence outline (it gives
   no register addresses or bit values).
 - Hatari documentation/source for the ACSI emulation (behaviour observed with 2.4.1).

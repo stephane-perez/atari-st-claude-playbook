@@ -11,6 +11,7 @@ environment's allowlist; see `docs/01` for the network).
 | M68000 peephole optimisations | faster / shorter instruction sequences, multiply / divide by constants, with cycle counts | `gist.github.com` works |
 | Alive 6 "Some minor hints and notes on STE coding" | STE pitfalls: hardware scroll, 4096 colours, blitter, DMA sound, LMC1992, joypads, cookies, Mega STE / TT / Falcon compatibility | `alive.atari.org` works |
 | FX Robin, "4 bitplanes de l'Atari ST" | beginner explanation of interleaved bitplanes and the palette, in French, with a C program | `www.fxjavadevblog.fr` works |
+| *The Atari Compendium* (S. Sanders, 1994) | every TOS call (GEMDOS, BIOS, XBIOS, AES, VDI, Line-A) with bindings, cookies, IKBD, memory map | PDF in the owner's private repository; **page index in `docs/21`** |
 | Ray / .tSCc. "Programming the blitter" and its "docs" menu | blitter, unrolling, c2p, mapping, 3D, fixed point, YM sample replay | site not readable here; saved pages summarised in `docs/20` |
 
 ## Perihelion: "The Atari ST MC68000 Assembly Language Tutorials"
