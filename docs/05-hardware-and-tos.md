@@ -21,6 +21,7 @@ ROMs are for you to supply (copyright) and to place in `tos/`.
   |---|---|
   | `$00000000` | ST, Mega ST |
   | `$00010000` | STE |
+  | `$00010008` | ST Book (Atari Compendium, not tested) |
   | `$00010010` | Mega STE |
   | `$00020000` | TT |
   | `$00030000` | Falcon |
