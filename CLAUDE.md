@@ -67,6 +67,8 @@ sh scripts/smoke-test.sh                # proves the chain: vasm -> Hatari -> TO
 | Disassemble / emulate the CPU | Capstone, Unicorn | `tools/emu_snippets.py` (tested templates) |
 | Recursive disassembly | `tools/m68k_recdis.py` | flow-following study listing, labels file, `--pointer-scan` (docs/03) |
 | Identical source | `tools/m68k_mksrc.py` | raw image -> vasm source, checked byte for byte with `--check` (docs/03) |
+| PRG -> identical source, cycle listing | `scripts/get-rg-tools.sh`: `rg-dis`, then `rg-asm --dialect devpac --no-opt-size` | 13/13 programs identical (docs/23) |
+| Identify / unpack / compare packers, 68000 depacker sources | `rg-pack` | 120 families; ST1 or RG-SPEED rather than Pack-Ice for new code (docs/23) |
 | Test without a screen | `tools/hatari_run.py` | Xvfb + xdotool, screenshots, keys, `--shortcut warmreset@SEC` (docs/04) |
 | Long or repeated runs | fifo `--cmd-fifo`: `hatari-option --fast-forward yes`; saved state `hatari-path memsave F` + `hatari-shortcut savemem`, restore with `--memstate F` | emulated time is unchanged, so measurements stay valid (docs/04) |
 | Hatari debugger entered from the code | `DEBUGHERE` macro = XBIOS `Dbmsg` 11 / msg 5, Hatari option `--bios-intercept yes` | docs/04 (verified; credit Gunstick/ULM) |
@@ -158,3 +160,4 @@ Full catalogue: `docs/06-pitfalls.md`.
 | `docs/20-ray-tscc-coding-docs.md` | Ray / .tSCc. docs summarised: blitter set-up, loop unrolling and generated code, c2p (movep, tables, delta, nibble), avoiding c2p, interlacing, texture mappers, 3D pipeline (edges, portals, radix sort, clipping), 8 bpp blending, fixed point, YM sample replay |
 | `docs/21-atari-compendium.md` | The Atari Compendium (TOS reference, 842 pages): PDF page of every GEMDOS/BIOS/XBIOS/AES/VDI/Line-A call, of each subject and of the memory map; errors found — book not in the repo |
 | `docs/22-hacking-lance-player.md` | Project noted for later: a GUI module player for STE based on Hacking Lance 13 (where the sources are, interface, memory, CPU, faults corrected, steps) |
+| `docs/23-rg-tools.md` | Reservoir Gods' rg-dis / rg-asm / rg-pack: byte-identical round trip, options that matter, packers compared and measured in Hatari |

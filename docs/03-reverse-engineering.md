@@ -37,7 +37,8 @@ signatures (`ICE!`, `ATM5`…). Real cases:
 ## 2. Unpack
 
 - **Pack-Ice**: the stub's depacker is short; transcribe it faithfully into Python.
-  `tools/unice.py` handles 2.3x (`Ice!`) and 2.40 (`ICE!`). They differ (bit buffer of a
+  `tools/unice.py` handles 2.3x (`Ice!`) and 2.40 (`ICE!`); for
+  other packers, try `rg-pack` (120 families, docs/23). The two Pack-Ice formats differ (bit buffer of a
   long word vs a byte, distance tables, picture pass), and a lower-case header does not prove
   the version: the 47 `Ice!` files of one game all fail when decoded as 2.40 (some
   depackers, such as unice68 according to its source, accept both headers with the 2.40
